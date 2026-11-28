@@ -274,7 +274,7 @@ static VALUE only_array_from_string(const char *str) {
  *   well as shared references
  * - *:auto_define* [_Boolean_|_nil_] automatically define classes if they do not exist
  * - *:symbol_keys* [_Boolean_|_nil_] use symbols instead of strings for hash keys
- * - *:escape_mode* [_:newline_|_:json_|_:slash_|_:xss_safe_|_:ascii_|_:unicode_xss_|_nil_]
+ * - *:escape_mode* [_:newline_|_:json_|_:slash_|_:xss_safe_|_:ascii_|_:unicode_xss_]
  *   determines the characters to escape
  * - *:class_cache* [_Boolean_|_nil_] cache classes for faster parsing (if dynamically
  *   modifying classes or reloading classes then don't use this)
@@ -544,12 +544,12 @@ static VALUE get_def_opts(VALUE self) {
  *   - *:auto_define* [_Boolean_|_nil_] automatically define classes if they do not exist.
  *   - *:symbol_keys* [_Boolean_|_nil_] convert hash keys to symbols.
  *   - *:class_cache* [_Boolean_|_nil_] cache classes for faster parsing.
- *   - *:escape* [_:newline_|_:json_|_:xss_safe_|_:ascii_|_unicode_xss_|_nil_]
- *     mode encodes all high-bit characters as escaped sequences if :ascii, :json
- *     is standand UTF-8 JSON encoding, :newline is the same as :json but newlines
- *     are not escaped, :unicode_xss allows unicode but escapes &, <, and >, and
- *     any \u20xx characters along with some others, and :xss_safe escapes &, <,
- *     and >, and some others.
+ *   - *:escape_mode* [_:newline_|_:json_|_:slash_|_:xss_safe_|_:ascii_|_:unicode_xss_]
+ *     determines the characters to escape. :json is standard JSON escaping.
+ *     :newline is the same as :json but leaves newlines unescaped. :slash also
+ *     escapes /. :ascii also escapes all non-ASCII characters. :unicode_xss also
+ *     escapes U+2028 and U+2029 but leaves &, <, and > unescaped. :xss_safe
+ *     escapes &, <, >, /, and all non-ASCII characters.
  *   - *:bigdecimal_as_decimal* [_Boolean_|_nil_] dump BigDecimal as a decimal
  *     number or as a String.
  *   - *:bigdecimal_load* [_:bigdecimal_|_:float_|_:auto_|_nil_] load decimals as
@@ -990,7 +990,7 @@ static bool parse_one_option(VALUE k, VALUE v, Options copts) {
         } else if (unicode_xss_sym == v) {
             copts->escape_mode = JXEsc;
         } else {
-            rb_raise(rb_eArgError, ":encoding must be :newline, :json, :xss_safe, :unicode_xss, or :ascii.");
+            rb_raise(rb_eArgError, ":escape_mode must be :newline, :json, :slash, :xss_safe, :unicode_xss, or :ascii.");
         }
     } else if (bigdecimal_load_sym == k) {
         if (Qnil == v) {
@@ -2221,7 +2221,7 @@ extern VALUE oj_remove_to_json(int argc, VALUE *argv, VALUE self);
  * will be replaced with Oj methods.
  *
  * Note that this also sets the default options of :mode to :compat and
- * :encoding to :unicode_xss.
+ * :escape_mode to :unicode_xss.
  *
  * Returns [_Module_] the JSON module.
  */

@@ -151,8 +151,7 @@ JSON.load(' ', nil, allow_blank: true) => raise
 
 ### :escape_mode [Symbol]
 
-Determines the characters to escape when dumping. Only the :ascii and
-:json modes are supported in :compat mode.
+Determines the characters to escape when dumping. `Oj.dump` in `:compat` mode supports only `:ascii` and uses `:json` for the other values. `:rails` mode ignores this option.
 
  - `:newline` allows unescaped newlines in the output.
 
@@ -160,11 +159,11 @@ Determines the characters to escape when dumping. Only the :ascii and
 
  - `:slash` escapes `/` characters.
 
- - `:xss_safe` escapes HTML and XML characters such as `&` and `<`.
+ - `:xss_safe` escapes HTML and XML characters such as `&` and `<`. It also escapes `/` and all non-ASCII characters.
 
  - `:ascii` escapes all non-ascii or characters with the hi-bit set.
 
- - `:unicode_xss` escapes a special unicodes and is xss safe.
+ - `:unicode_xss` escapes the same characters as `:json`, plus U+2028 and U+2029. It leaves `&`, `<`, and `>` unescaped. To escape those characters, use `:xss_safe`.
 
 ### :float_precision [Fixnum]
 
