@@ -908,6 +908,29 @@ class ObjectJuice < Minitest::Test
     end
   end
 
+  class CachedNameProbe
+    attr_accessor :x
+  end
+
+  # Leading Object:: or BasicObject:: reach the same class under other names.
+  # Only the name of the class itself goes into the class cache. The other
+  # names are loaded first here so they are resolved, not found in the cache.
+  def test_class_reached_by_other_names
+    [false, true].each do |cache|
+      opts = {:mode => :object, :class_cache => cache}
+      ['Object::Object::', 'Object::', ''].each do |prefix|
+        obj = Oj.load(%|{"^o":"#{prefix}#{CachedNameProbe}","x":1}|, opts)
+        assert_instance_of(CachedNameProbe, obj)
+        assert_equal(1, obj.x)
+      end
+      ['BasicObject::BasicObject::BasicObject', 'BasicObject'].each do |name|
+        assert_equal(BasicObject, Oj.load(%|{"^c":"#{name}"}|, opts))
+      end
+      err = assert_raises(ArgumentError) { Oj.load('{"^o":"Object::NoSuchClass"}', opts) }
+      assert_match(/\Aclass 'Object::NoSuchClass' is not defined/, err.message)
+    end
+  end
+
   def test_class_cache_unresolved_class
     json = '{"^o":"ObjectJuice::DefinedLater","x":1}'
 

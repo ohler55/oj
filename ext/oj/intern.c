@@ -252,6 +252,8 @@ VALUE oj_class_intern(const char *key, size_t len, bool safe, ParseInfo pi, int 
     KeyVal slot  = class_hash.slots + (oj_hash_calc((const uint8_t *)key, len) & HASH_MASK);
     VALUE  clas  = Qundef;
     VALUE  found = Qundef;
+    VALUE  name;
+    bool   own;
     KeyVal bucket;
     KeyVal b;
     char  *k;
@@ -263,6 +265,15 @@ VALUE oj_class_intern(const char *key, size_t len, bool safe, ParseInfo pi, int 
         return clas;
     }
     if (Qundef == (clas = resolve_classpath(pi, key, len, auto_define, error_class))) {
+        return clas;
+    }
+    // Only the name of the class itself is cached. Other names reach it too, such
+    // as any number of leading Object:: or BasicObject::, and caching each of them
+    // would let a document grow the cache without limit.
+    name = rb_class_name(clas);
+    own  = (long)len == RSTRING_LEN(name) && 0 == memcmp(RSTRING_PTR(name), key, len);
+    RB_GC_GUARD(name);
+    if (!own) {
         return clas;
     }
     k = oj_strndup(key, len);
