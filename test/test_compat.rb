@@ -949,29 +949,9 @@ class CompatJuice < Minitest::Test
     assert_equal('[["rex:zzz", "aaa", "rex:zzz", "aaa"]]', out)
   end
 
-  class CompactCreate
-    def self.json_create(_h)
-      GC.verify_compaction_references(expand_heap: true, toward: :empty)
-      new
-    end
-  end
-
-  class CompactRex
-    def self.json_create(s)
-      'rex:' + s
-    end
-  end
-
-  class CompactReader
-    def initialize(json)
-      @io = StringIO.new(json)
-    end
-
-    def read(*args)
-      @io.read(*args)
-    end
-  end
-
+  # A compaction in json_create moves the class and the regexps of :match_string
+  # unless they are marked. This runs in its own process because with Ruby 3.2
+  # each GC.verify_compaction_references(expand_heap: true) doubles the heap.
   def test_match_string_after_compaction
     unless defined?(GC.verify_compaction_references) == 'method' &&
            Gem::Version.new(RUBY_VERSION) >= Gem::Version.new('3.2.0') &&
@@ -979,19 +959,49 @@ class CompatJuice < Minitest::Test
       skip 'GC compaction is not supported here'
     end
 
-    json = %|[{"json_class":"#{CompactCreate}"},"zz","a"]|
-    [:compat, :custom].each do |mode|
-      [:string, :io].each do |kind|
-        input = -> { :io == kind ? CompactReader.new(json) : json }
-        # The match_string hashes are made in each call. When they were made
-        # before the loop, the class was not moved here.
-        obj = Oj.load(input.call, mode: mode, create_additions: true, match_string: {'^z' => CompactRex})
-        assert_instance_of(CompactCreate, obj[0])
-        assert_equal(['rex:zz', 'a'], obj[1..], "#{mode} #{kind} String key")
-        obj = Oj.load(input.call, mode: mode, create_additions: true, match_string: {/^z/ => CompactRex})
-        assert_equal(['rex:zz', 'a'], obj[1..], "#{mode} #{kind} Regexp key")
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY)
+      require 'oj'
+      require 'stringio'
+      class Create
+        def self.json_create(_h)
+          GC.verify_compaction_references(expand_heap: true, toward: :empty)
+          new
+        end
       end
+      class Rex
+        def self.json_create(s)
+          'rex:' + s
+        end
+      end
+      class Reader
+        def initialize(json)
+          @io = StringIO.new(json)
+        end
+
+        def read(*args)
+          @io.read(*args)
+        end
+      end
+      json = '[{"json_class":"Create"},"zz","a"]'
+      [:compat, :custom].each do |mode|
+        [:string, :io].each do |kind|
+          input = -> { :io == kind ? Reader.new(json) : json }
+          # The match_string hashes are made in each call. When they were made
+          # before the loop, the class was not moved here.
+          obj = Oj.load(input.call, mode: mode, create_additions: true, match_string: {'^z' => Rex})
+          puts [mode, kind, :string, obj[0].class, *obj[1..]].join(' ')
+          obj = Oj.load(input.call, mode: mode, create_additions: true, match_string: {/^z/ => Rex})
+          puts [mode, kind, :regexp, obj[0].class, *obj[1..]].join(' ')
+        end
+      end
+    RUBY
+    assert_predicate(status, :success?, err)
+    expected = [:compat, :custom].product([:string, :io], [:string, :regexp]).map do |mode, kind, key|
+      "#{mode} #{kind} #{key} Create rex:zz a\n"
     end
+    assert_equal(expected.join, out)
   end
 
   def dump_and_load(obj, trace=false)

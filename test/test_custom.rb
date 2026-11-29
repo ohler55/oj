@@ -9,6 +9,7 @@ end
 
 require 'minitest'
 require 'minitest/autorun'
+require 'open3'
 require 'stringio'
 require 'date'
 require 'bigdecimal'
@@ -703,6 +704,58 @@ class CustomJuice < Minitest::Test
 
   def test_match_string_value_not_a_class
     assert_raises(ArgumentError) { Oj.load('"zzz"', :match_string => {'^z' => Rex, '^a' => 1}) }
+  end
+
+  # The class of an object being built is kept on the value stack. Once a
+  # document goes past 64 levels the stack is on the heap, where the class was
+  # not marked, so a compaction in a child json_create moved it. The class
+  # cache would pin it. This runs in its own process because with Ruby 3.2
+  # each GC.verify_compaction_references(expand_heap: true) doubles the heap.
+  def test_json_class_after_deep_nesting_and_compaction
+    unless defined?(GC.verify_compaction_references) == 'method' &&
+           Gem::Version.new(RUBY_VERSION) >= Gem::Version.new('3.2.0') &&
+           RbConfig::CONFIG['host_os'] !~ /(mingw|mswin)/
+      skip 'GC compaction is not supported here'
+    end
+
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY)
+      require 'oj'
+      require 'stringio'
+      class Parent
+        def self.json_create(_h)
+          new
+        end
+      end
+      class Child
+        def self.json_create(_h)
+          GC.verify_compaction_references(expand_heap: true, toward: :empty)
+          new
+        end
+      end
+      class Reader
+        def initialize(json)
+          @io = StringIO.new(json)
+        end
+
+        def read(*args)
+          @io.read(*args)
+        end
+      end
+      child = '{"json_class":"Child"}'
+      deep = ('[' * 100) + '{"json_class":"Parent","x":' + child + '}' + (']' * 100)
+      after_deep = '{"a":' + ('[' * 100) + (']' * 100) + ',"json_class":"Parent","x":' + child + '}'
+      [deep, after_deep].each do |json|
+        [json, Reader.new(json)].each do |input|
+          obj = Oj.load(input, mode: :custom, create_additions: true, class_cache: false)
+          obj = obj[0] while obj.is_a?(Array)
+          print obj.class, ' '
+        end
+      end
+    RUBY
+    assert_predicate(status, :success?, err)
+    assert_equal('Parent Parent Parent Parent ', out)
   end
 
   # The regexps of a call are its own but the ones the defaults hold are only
