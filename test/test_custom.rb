@@ -705,6 +705,52 @@ class CustomJuice < Minitest::Test
     assert_raises(ArgumentError) { Oj.load('"zzz"', :match_string => {'^z' => Rex, '^a' => 1}) }
   end
 
+  class CompactParent
+    def self.json_create(_h)
+      new
+    end
+  end
+
+  class CompactChild
+    def self.json_create(_h)
+      GC.verify_compaction_references(expand_heap: true, toward: :empty)
+      new
+    end
+  end
+
+  class CompactReader
+    def initialize(json)
+      @io = StringIO.new(json)
+    end
+
+    def read(*args)
+      @io.read(*args)
+    end
+  end
+
+  # The class of an object being built is kept on the value stack. Once a
+  # document goes past 64 levels the stack is on the heap, where the class was
+  # not marked, so a compaction in a child json_create moved it. The class
+  # cache would pin it.
+  def test_json_class_after_deep_nesting_and_compaction
+    unless defined?(GC.verify_compaction_references) == 'method' &&
+           Gem::Version.new(RUBY_VERSION) >= Gem::Version.new('3.2.0') &&
+           RbConfig::CONFIG['host_os'] !~ /(mingw|mswin)/
+      skip 'GC compaction is not supported here'
+    end
+
+    child = %|{"json_class":"#{CompactChild}"}|
+    deep = %|#{'[' * 100}{"json_class":"#{CompactParent}","x":#{child}}#{']' * 100}|
+    after_deep = %|{"a":#{'[' * 100}#{']' * 100},"json_class":"#{CompactParent}","x":#{child}}|
+    [deep, after_deep].each do |json|
+      [json, CompactReader.new(json)].each do |input|
+        obj = Oj.load(input, :create_additions => true, :class_cache => false)
+        obj = obj[0] while obj.is_a?(Array)
+        assert_instance_of(CompactParent, obj)
+      end
+    end
+  end
+
   # The regexps of a call are its own but the ones the defaults hold are only
   # aliased by a call, so a call must not free them.
   def test_match_string_leaves_default

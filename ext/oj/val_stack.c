@@ -30,6 +30,9 @@ static void stack_mark(void *ptr) {
         if (Qnil != v->key_val && Qundef != v->key_val) {
             rb_gc_mark(v->key_val);
         }
+        if (Qnil != v->clas && Qundef != v->clas) {
+            rb_gc_mark(v->clas);
+        }
         if (NULL != v->odd_args) {
             VALUE *a;
             int    i;
