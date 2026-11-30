@@ -638,7 +638,7 @@ static char *read_quoted_value(ParseInfo pi) {
                 h++;
                 code = read_4hex(pi, h);
                 h += 3;
-                if (0x0000D800 <= code && code <= 0x0000DFFF) {
+                if (0x0000D800 <= code && code <= 0x0000DBFF) {
                     uint32_t c1 = (code - 0x0000D800) & 0x000003FF;
                     uint32_t c2;
 
@@ -656,6 +656,9 @@ static char *read_quoted_value(ParseInfo pi) {
                     }
                     c2   = (c2 - 0x0000DC00) & 0x000003FF;
                     code = ((c1 << 10) | c2) + 0x00010000;
+                } else if (0x0000DC00 <= code && code <= 0x0000DFFF) {
+                    pi->s = h;
+                    raise_error("invalid escaped character", pi->str, pi->s);
                 }
                 t = unicode_to_chars(pi, t, code);
                 t--;

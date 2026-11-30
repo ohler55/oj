@@ -176,6 +176,14 @@ class StrictJuice < Minitest::Test
     assert_equal(json, json2)
   end
 
+  def test_surrogate_pair_validation
+    ['"\\ud800\\ud800"', '"\\ud800\\u0041"', '"\\uD888\\u1234"', '"\\udc00\\udc00"'].each do |json|
+      assert_raises(Oj::ParseError, json) { Oj.load(json, mode: :strict) }
+    end
+    assert_equal("\u{10000}", Oj.load('"\\ud800\\udc00"', mode: :strict))
+    assert_equal("\u{10FFFF}", Oj.load('"\\udbff\\udfff"', mode: :strict))
+  end
+
   def test_unicode_long
     # tests buffer overflow
     json = %{"\\u019f\\u05e9\\u3074\\ud834\\udd1e #{'x' * 2000}"}
