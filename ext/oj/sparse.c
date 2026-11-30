@@ -250,6 +250,10 @@ static void read_escaped_str(ParseInfo pi) {
                     if (0 == (c2 = read_hex(pi)) && err_has(&pi->err)) {
                         return;
                     }
+                    if (c2 < 0x0000DC00 || 0x0000DFFF < c2) {
+                        oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "invalid escaped character");
+                        return;
+                    }
                     c2   = (c2 - 0x0000DC00) & 0x000003FF;
                     code = ((c1 << 10) | c2) + 0x00010000;
                 }

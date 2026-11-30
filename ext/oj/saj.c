@@ -549,6 +549,13 @@ static char *read_quoted_value(ParseInfo pi) {
                     h += 2;
                     c2 = read_hex(pi, h);
                     h += 3;
+                    if (c2 < 0x0000DC00 || 0x0000DFFF < c2) {
+                        pi->s = h - 5;
+                        if (pi->has_error) {
+                            call_error("invalid escaped character", pi, __FILE__, __LINE__);
+                        }
+                        raise_error("invalid escaped character", pi->str, pi->s);
+                    }
                     c2   = (c2 - 0x0000DC00) & 0x000003FF;
                     code = ((c1 << 10) | c2) + 0x00010000;
                 }

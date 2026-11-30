@@ -489,6 +489,16 @@ static void read_escaped_str(ParseInfo pi, const char *start) {
                         return;
                     }
                     s += 3;
+                    if (c2 < 0x0000DC00 || 0x0000DFFF < c2) {
+                        if (Yes == pi->options.allow_invalid) {
+                            s -= 6;
+                            unicode_to_chars(pi, buf, code);
+                            break;
+                        }
+                        pi->cur = s - 5;
+                        oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "invalid escaped character");
+                        return;
+                    }
                     c2   = (c2 - 0x0000DC00) & 0x000003FF;
                     code = ((c1 << 10) | c2) + 0x00010000;
                 }
