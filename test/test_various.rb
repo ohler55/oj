@@ -279,6 +279,14 @@ class Juice < Minitest::Test
     assert_equal(json, json2)
   end
 
+  def test_surrogate_pair_validation
+    ['"\\ud800\\ud800"', '"\\ud800\\u0041"', '"\\uD888\\u1234"', '"\\udc00\\udc00"'].each do |json|
+      assert_raises(Oj::ParseError, json) { Oj.load(json) }
+    end
+    assert_equal("\u{10000}", Oj.load('"\\ud800\\udc00"'))
+    assert_equal("\u{10FFFF}", Oj.load('"\\udbff\\udfff"'))
+  end
+
   def test_invalid_unicode_raise
     # validate that an invalid unicode raises unless the :allow_invalid_unicode is true
     json = %{"x\\ud83dy"}

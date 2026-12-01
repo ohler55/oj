@@ -469,7 +469,7 @@ static void read_escaped_str(ParseInfo pi, const char *start) {
                     return;
                 }
                 s += 3;
-                if (0x0000D800 <= code && code <= 0x0000DFFF) {
+                if (0x0000D800 <= code && code <= 0x0000DBFF) {
                     uint32_t c1 = (code - 0x0000D800) & 0x000003FF;
                     uint32_t c2;
 
@@ -489,8 +489,26 @@ static void read_escaped_str(ParseInfo pi, const char *start) {
                         return;
                     }
                     s += 3;
+                    if (c2 < 0x0000DC00 || 0x0000DFFF < c2) {
+                        if (Yes == pi->options.allow_invalid) {
+                            s -= 6;
+                            unicode_to_chars(pi, buf, code);
+                            break;
+                        }
+                        pi->cur = s - 5;
+                        oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "invalid escaped character");
+                        return;
+                    }
                     c2   = (c2 - 0x0000DC00) & 0x000003FF;
                     code = ((c1 << 10) | c2) + 0x00010000;
+                } else if (0x0000DC00 <= code && code <= 0x0000DFFF) {
+                    if (Yes == pi->options.allow_invalid) {
+                        unicode_to_chars(pi, buf, code);
+                        break;
+                    }
+                    pi->cur = s + 1;
+                    oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "invalid escaped character");
+                    return;
                 }
                 unicode_to_chars(pi, buf, code);
                 if (err_has(&pi->err)) {
