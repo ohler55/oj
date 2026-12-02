@@ -28,7 +28,7 @@ static void raise_strict(VALUE obj) {
 // Removed dependencies on math due to problems with CentOS 5.4.
 static void dump_float(VALUE obj, int depth, Out out, bool as_ok) {
     char   buf[64];
-    char*  b;
+    char  *b;
     double d   = rb_num2dbl(obj);
     size_t cnt = 0;
 
@@ -291,13 +291,52 @@ static void dump_hash(VALUE obj, int depth, Out out, bool as_ok) {
     *out->cur = '\0';
 }
 
+// Write a non-finite value the same way dump_float() does, honoring the :nan
+// option. The default in strict mode is to raise since neither Infinity nor NaN
+// is valid JSON.
+static void dump_nan_strict(VALUE obj, Out out, bool plus, bool nan) {
+    NanDump nd = out->opts->dump_opts.nan_dump;
+
+    if (AutoNan == nd) {
+        nd = RaiseNan;
+    }
+    switch (nd) {
+    case RaiseNan:
+    case WordNan: raise_strict(obj); break;
+    case NullNan: oj_dump_raw("null", 4, out); break;
+    case HugeNan:
+    default:
+        if (nan) {
+            oj_dump_raw(nan_val, sizeof(nan_val) - 1, out);
+        } else if (plus) {
+            oj_dump_raw(inf_val, sizeof(inf_val) - 1, out);
+        } else {
+            oj_dump_raw(ninf_val, sizeof(ninf_val) - 1, out);
+        }
+        break;
+    }
+}
+
 static void dump_data_strict(VALUE obj, int depth, Out out, bool as_ok) {
     VALUE clas = rb_obj_class(obj);
 
     if (oj_bigdecimal_class == clas) {
         volatile VALUE rstr = oj_safe_string_convert(obj);
+        const char    *str  = RSTRING_PTR(rstr);
+        size_t         len  = RSTRING_LEN(rstr);
 
-        oj_dump_raw(RSTRING_PTR(rstr), RSTRING_LEN(rstr), out);
+        // A non-finite BigDecimal has to go through the same checks as a
+        // non-finite Float or the bare word would be written out and rejected
+        // by a strict mode load.
+        if (0 == strcasecmp("Infinity", str)) {
+            dump_nan_strict(obj, out, true, false);
+        } else if (0 == strcasecmp("-Infinity", str)) {
+            dump_nan_strict(obj, out, false, false);
+        } else if (0 == strcasecmp("NaN", str)) {
+            dump_nan_strict(obj, out, true, true);
+        } else {
+            oj_dump_raw(str, len, out);
+        }
     } else {
         raise_strict(obj);
     }
