@@ -150,6 +150,43 @@ class StrictJuice < Minitest::Test
     assert(false, '*** expected an exception')
   end
 
+  # A non-finite BigDecimal has to be handled like a non-finite Float. The bare
+  # words Infinity, -Infinity, and NaN are not JSON and a strict mode load
+  # rejects them, so the strict mode dump must not write them out.
+  def test_bigdecimal_nonfinite_dump
+    ['Infinity', '-Infinity', 'NaN'].each do |s|
+      err = assert_raises(TypeError) { Oj.dump(BigDecimal(s)) }
+
+      assert_equal("Failed to dump BigDecimal Object to JSON in strict mode.\n", err.message)
+      assert_raises(TypeError) { Oj.dump([BigDecimal(s)]) }
+      assert_raises(TypeError) { Oj.dump({ :v => BigDecimal(s) }) }
+    end
+  end
+
+  def test_bigdecimal_nan_dump
+    assert_equal('null', Oj.dump(BigDecimal('NaN'), :nan => :null))
+    assert_equal('3.3e14159265358979323846', Oj.dump(BigDecimal('NaN'), :nan => :huge))
+    err = assert_raises(TypeError) { Oj.dump(BigDecimal('NaN'), :nan => :word) }
+
+    assert_equal("Failed to dump BigDecimal Object to JSON in strict mode.\n", err.message)
+  end
+
+  def test_bigdecimal_infinity_dump
+    assert_equal('null', Oj.dump(BigDecimal('Infinity'), :nan => :null))
+    assert_equal('3.0e14159265358979323846', Oj.dump(BigDecimal('Infinity'), :nan => :huge))
+    err = assert_raises(TypeError) { Oj.dump(BigDecimal('Infinity'), :nan => :word) }
+
+    assert_equal("Failed to dump BigDecimal Object to JSON in strict mode.\n", err.message)
+  end
+
+  def test_bigdecimal_neg_infinity_dump
+    assert_equal('null', Oj.dump(BigDecimal('-Infinity'), :nan => :null))
+    assert_equal('-3.0e14159265358979323846', Oj.dump(BigDecimal('-Infinity'), :nan => :huge))
+    err = assert_raises(TypeError) { Oj.dump(BigDecimal('-Infinity'), :nan => :word) }
+
+    assert_equal("Failed to dump BigDecimal Object to JSON in strict mode.\n", err.message)
+  end
+
   def test_string
     dump_and_load('', false)
     dump_and_load('abc', false)
