@@ -571,6 +571,45 @@ class RailsJuice < Minitest::Test
     assert_equal('{"a":1}', out)
   end
 
+  def test_activerecord_result_columns_after_compaction
+    unless defined?(GC.verify_compaction_references) == 'method' &&
+           Gem::Version.new(RUBY_VERSION) >= Gem::Version.new('3.2.0') &&
+           RbConfig::CONFIG['host_os'] !~ /(mingw|mswin)/
+      skip 'GC compaction is not supported here'
+    end
+
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY)
+      require 'oj'
+      module ActiveRecord
+        class Result
+          def initialize(columns, rows)
+            @columns = columns
+            @rows = rows
+          end
+        end
+      end
+      # Moves the column names, then fills the slots they were in.
+      class Compactor
+        def as_json(*)
+          GC.verify_compaction_references(expand_heap: true, toward: :empty)
+          $filler = Array.new(20_000) { |i| 'filler-' + i.to_s }
+          'compacted'
+        end
+      end
+      Oj::Rails.optimize(ActiveRecord::Result)
+      columns = %w[id_col name_col amount_col]
+      rows = [[1, 'a', 10], [2, Compactor.new, 20], [3, 'c', 30]]
+      print Oj::Rails.encode(ActiveRecord::Result.new(columns, rows))
+    RUBY
+
+    assert_predicate(status, :success?, err)
+    assert_equal('[{"id_col":1,"name_col":"a","amount_col":10},' \
+                 '{"id_col":2,"name_col":"compacted","amount_col":20},' \
+                 '{"id_col":3,"name_col":"c","amount_col":30}]', out)
+  end
+
   def test_encoder_without_options_survives_gc_during_new
     lib = File.expand_path('../lib', __dir__)
     ext = File.expand_path('../ext', __dir__)

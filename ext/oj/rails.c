@@ -367,11 +367,6 @@ static void dump_to_s(VALUE obj, int depth, Out out, bool as_ok) {
 
 static ID parameters_id = 0;
 
-typedef struct _strLen {
-    const char *str;
-    size_t      len;
-} *StrLen;
-
 static void dump_actioncontroller_parameters(VALUE obj, int depth, Out out, bool as_ok) {
     int    saved_argc = out->argc;
     VALUE *saved_argv = out->argv;
@@ -385,35 +380,37 @@ static void dump_actioncontroller_parameters(VALUE obj, int depth, Out out, bool
     out->argv = saved_argv;
 }
 
-static StrLen columns_array(VALUE rcols, int *ccnt) {
+// The column names are kept as Strings in an Array of their own and not as C
+// pointers. A GC compaction during the dump can move a String, which leaves a
+// saved pointer aimed at memory that now belongs to some other object.
+static VALUE columns_array(VALUE rcols, int *ccnt) {
+    volatile VALUE cols = rb_ary_new();
     volatile VALUE v;
-    StrLen         cp;
-    StrLen         cols;
-    size_t         i;
-    size_t         cnt = RARRAY_LEN(rcols);
+    long           i;
 
-    *ccnt = (int)cnt;
-    cols  = OJ_R_ALLOC_N(struct _strLen, cnt);
-    for (i = 0, cp = cols; i < cnt; i++, cp++) {
+    // to_s can change rcols so the length is checked on each pass.
+    for (i = 0; i < RARRAY_LEN(rcols); i++) {
         v = RARRAY_AREF(rcols, i);
         if (T_STRING != rb_type(v)) {
             v = oj_safe_string_convert(v);
         }
-        cp->str = StringValuePtr(v);
-        cp->len = RSTRING_LEN(v);
+        rb_ary_push(cols, v);
     }
+    *ccnt = (int)RARRAY_LEN(cols);
+
     return cols;
 }
 
-static void dump_row(VALUE row, StrLen cols, int ccnt, int depth, Out out) {
-    size_t size;
-    int    d2 = depth + 1;
-    int    i;
+static void dump_row(VALUE row, VALUE cols, int ccnt, int depth, Out out) {
+    volatile VALUE key;
+    size_t         size;
+    int            d2 = depth + 1;
+    int            i;
 
     assure_size(out, 2);
     *out->cur++ = '{';
     size        = indent_len(out, d2, out->opts->dump_opts.array_size) + 3;
-    for (i = 0; i < ccnt; i++, cols++) {
+    for (i = 0; i < ccnt; i++) {
         assure_size(out, size);
         if (out->opts->dump_opts.use) {
             if (0 < out->opts->dump_opts.array_size) {
@@ -428,7 +425,10 @@ static void dump_row(VALUE row, StrLen cols, int ccnt, int depth, Out out) {
         } else {
             fill_indent(out, d2);
         }
-        oj_dump_cstr(cols->str, cols->len, 0, 0, out);
+        // Read the pointer from the String for each key. key is volatile to
+        // keep the String on the stack, and so in place, while it is written.
+        key = RARRAY_AREF(cols, i);
+        oj_dump_cstr(RSTRING_PTR(key), RSTRING_LEN(key), 0, 0, out);
         *out->cur++ = ':';
         dump_rails_val(RARRAY_AREF(row, i), depth, out, true);
         if (i < ccnt - 1) {
@@ -459,7 +459,7 @@ static ID columns_id = 0;
 
 static void dump_activerecord_result(VALUE obj, int depth, Out out, bool as_ok) {
     volatile VALUE rows;
-    StrLen         cols;
+    volatile VALUE cols;
     int            ccnt       = 0;
     int            saved_argc = out->argc;
     VALUE         *saved_argv = out->argv;
@@ -500,7 +500,6 @@ static void dump_activerecord_result(VALUE obj, int depth, Out out, bool as_ok) 
             *out->cur++ = ',';
         }
     }
-    OJ_R_FREE(cols);
     size = indent_len(out, depth, out->opts->dump_opts.array_size) + 1;
     assure_size(out, size);
     if (out->opts->dump_opts.use) {
