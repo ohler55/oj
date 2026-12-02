@@ -28,7 +28,7 @@ static void raise_strict(VALUE obj) {
 // Removed dependencies on math due to problems with CentOS 5.4.
 static void dump_float(VALUE obj, int depth, Out out, bool as_ok) {
     char   buf[64];
-    char*  b;
+    char  *b;
     double d   = rb_num2dbl(obj);
     size_t cnt = 0;
 
