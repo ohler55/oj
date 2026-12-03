@@ -1723,6 +1723,7 @@ void oj_dump_float(VALUE obj, int depth, Out out, bool as_ok) {
                 case CompatMode: nd = WordNan; break;
                 case StrictMode: nd = RaiseNan; break;
                 case NullMode: nd = NullNan; break;
+                case CustomMode: nd = NullNan; break;
                 default: break;
                 }
             }
@@ -1755,6 +1756,7 @@ void oj_dump_float(VALUE obj, int depth, Out out, bool as_ok) {
                 case ObjectMode: nd = HugeNan; break;
                 case StrictMode: nd = RaiseNan; break;
                 case NullMode: nd = NullNan; break;
+                case CustomMode: nd = NullNan; break;
                 default: break;
                 }
             }

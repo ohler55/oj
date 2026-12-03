@@ -249,6 +249,48 @@ class CustomJuice < Minitest::Test
     assert(false, '*** expected an exception')
   end
 
+  def test_custom_auto_infinity_dump
+    assert_equal('null', Oj.dump(Float::INFINITY, mode: :custom))
+    assert_equal('null', Oj.dump(Float::INFINITY, mode: :custom, nan: :auto))
+    assert_nil(Oj.load(Oj.dump(Float::INFINITY, mode: :custom), mode: :custom))
+  end
+
+  def test_custom_auto_neg_infinity_dump
+    assert_equal('null', Oj.dump(-Float::INFINITY, mode: :custom))
+    assert_equal('null', Oj.dump(-Float::INFINITY, mode: :custom, nan: :auto))
+    assert_nil(Oj.load(Oj.dump(-Float::INFINITY, mode: :custom), mode: :custom))
+  end
+
+  def test_custom_auto_nan_dump
+    assert_equal('null', Oj.dump(Float::NAN, mode: :custom))
+    assert_equal('null', Oj.dump(Float::NAN, mode: :custom, nan: :auto))
+    assert_nil(Oj.load(Oj.dump(Float::NAN, mode: :custom), mode: :custom))
+  end
+
+  def test_custom_auto_nan_dump_in_array
+    json = Oj.dump([Float::INFINITY, -Float::INFINITY, Float::NAN], mode: :custom)
+    assert_equal('[null,null,null]', json)
+    assert_equal([nil, nil, nil], Oj.load(json, mode: :custom))
+  end
+
+  def test_custom_nan_option_dump
+    assert_equal('null', Oj.dump(Float::INFINITY, mode: :custom, nan: :null))
+    assert_equal('null', Oj.dump(-Float::INFINITY, mode: :custom, nan: :null))
+    assert_equal('null', Oj.dump(Float::NAN, mode: :custom, nan: :null))
+
+    assert_equal('3.0e14159265358979323846', Oj.dump(Float::INFINITY, mode: :custom, nan: :huge))
+    assert_equal('-3.0e14159265358979323846', Oj.dump(-Float::INFINITY, mode: :custom, nan: :huge))
+    assert_equal('3.3e14159265358979323846', Oj.dump(Float::NAN, mode: :custom, nan: :huge))
+
+    assert_equal('Infinity', Oj.dump(Float::INFINITY, mode: :custom, nan: :word))
+    assert_equal('-Infinity', Oj.dump(-Float::INFINITY, mode: :custom, nan: :word))
+    assert_equal('NaN', Oj.dump(Float::NAN, mode: :custom, nan: :word))
+
+    assert_raises(TypeError) { Oj.dump(Float::INFINITY, mode: :custom, nan: :raise) }
+    assert_raises(TypeError) { Oj.dump(-Float::INFINITY, mode: :custom, nan: :raise) }
+    assert_raises(TypeError) { Oj.dump(Float::NAN, mode: :custom, nan: :raise) }
+  end
+
   def test_string
     dump_and_load('', false)
     dump_and_load('abc', false)
