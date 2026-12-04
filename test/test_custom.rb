@@ -291,6 +291,72 @@ class CustomJuice < Minitest::Test
     assert_raises(TypeError) { Oj.dump(Float::NAN, mode: :custom, nan: :raise) }
   end
 
+  def test_custom_bigdecimal_nan_auto_dump
+    assert_equal('null', Oj.dump(BigDecimal('NaN'), mode: :custom))
+    assert_equal('null', Oj.dump(BigDecimal('NaN'), mode: :custom, nan: :auto))
+    assert_nil(Oj.load(Oj.dump(BigDecimal('NaN'), mode: :custom), mode: :custom))
+  end
+
+  def test_custom_bigdecimal_nan_null_dump
+    assert_equal('null', Oj.dump(BigDecimal('NaN'), mode: :custom, nan: :null))
+    assert_nil(Oj.load(Oj.dump(BigDecimal('NaN'), mode: :custom, nan: :null), mode: :custom))
+  end
+
+  def test_custom_bigdecimal_nan_word_dump
+    assert_equal('NaN', Oj.dump(BigDecimal('NaN'), mode: :custom, nan: :word))
+  end
+
+  def test_custom_bigdecimal_nan_huge_dump
+    assert_equal('3.3e14159265358979323846', Oj.dump(BigDecimal('NaN'), mode: :custom, nan: :huge))
+  end
+
+  def test_custom_bigdecimal_nan_raise_dump
+    assert_raises(TypeError) { Oj.dump(BigDecimal('NaN'), mode: :custom, nan: :raise) }
+  end
+
+  def test_custom_bigdecimal_auto_infinity_dump
+    assert_equal('null', Oj.dump(BigDecimal('Infinity'), mode: :custom))
+    assert_equal('null', Oj.dump(BigDecimal('-Infinity'), mode: :custom))
+    assert_equal('null', Oj.dump(BigDecimal('Infinity'), mode: :custom, nan: :auto))
+    assert_equal('null', Oj.dump(BigDecimal('-Infinity'), mode: :custom, nan: :auto))
+    assert_nil(Oj.load(Oj.dump(BigDecimal('Infinity'), mode: :custom), mode: :custom))
+    assert_nil(Oj.load(Oj.dump(BigDecimal('-Infinity'), mode: :custom), mode: :custom))
+  end
+
+  def test_custom_bigdecimal_nonfinite_dump_in_array
+    json = Oj.dump([BigDecimal('NaN'), BigDecimal('Infinity'), BigDecimal('-Infinity')], mode: :custom)
+    assert_equal('[null,null,null]', json)
+    assert_equal([nil, nil, nil], Oj.load(json, mode: :custom))
+  end
+
+  # Guards: explicit nan: settings for BigDecimal +/-Infinity in custom mode.
+  # These already behaved correctly before the NaN fix and must keep doing so.
+  def test_custom_bigdecimal_infinity_null_dump
+    assert_equal('null', Oj.dump(BigDecimal('Infinity'), mode: :custom, nan: :null))
+    assert_equal('null', Oj.dump(BigDecimal('-Infinity'), mode: :custom, nan: :null))
+    assert_nil(Oj.load(Oj.dump(BigDecimal('Infinity'), mode: :custom, nan: :null), mode: :custom))
+    assert_nil(Oj.load(Oj.dump(BigDecimal('-Infinity'), mode: :custom, nan: :null), mode: :custom))
+  end
+
+  def test_custom_bigdecimal_infinity_word_dump
+    assert_equal('Infinity', Oj.dump(BigDecimal('Infinity'), mode: :custom, nan: :word))
+    assert_equal('-Infinity', Oj.dump(BigDecimal('-Infinity'), mode: :custom, nan: :word))
+    assert_equal(Float::INFINITY, Oj.load(Oj.dump(BigDecimal('Infinity'), mode: :custom, nan: :word), mode: :custom))
+    assert_equal(-Float::INFINITY, Oj.load(Oj.dump(BigDecimal('-Infinity'), mode: :custom, nan: :word), mode: :custom))
+  end
+
+  def test_custom_bigdecimal_infinity_huge_dump
+    assert_equal('3.0e14159265358979323846', Oj.dump(BigDecimal('Infinity'), mode: :custom, nan: :huge))
+    assert_equal('-3.0e14159265358979323846', Oj.dump(BigDecimal('-Infinity'), mode: :custom, nan: :huge))
+    assert_equal(Float::INFINITY, Oj.load(Oj.dump(BigDecimal('Infinity'), mode: :custom, nan: :huge), mode: :custom))
+    assert_equal(-Float::INFINITY, Oj.load(Oj.dump(BigDecimal('-Infinity'), mode: :custom, nan: :huge), mode: :custom))
+  end
+
+  def test_custom_bigdecimal_infinity_raise_dump
+    assert_raises(TypeError) { Oj.dump(BigDecimal('Infinity'), mode: :custom, nan: :raise) }
+    assert_raises(TypeError) { Oj.dump(BigDecimal('-Infinity'), mode: :custom, nan: :raise) }
+  end
+
   def test_string
     dump_and_load('', false)
     dump_and_load('abc', false)

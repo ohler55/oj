@@ -229,8 +229,12 @@ static void dump_obj(VALUE obj, int depth, Out out, bool as_ok) {
         dump_time(obj, out);
     } else if (oj_bigdecimal_class == clas) {
         volatile VALUE rstr = oj_safe_string_convert(obj);
+        const char    *str  = RSTRING_PTR(rstr);
 
-        oj_dump_raw(RSTRING_PTR(rstr), RSTRING_LEN(rstr), out);
+        if (0 == strcasecmp("Infinity", str) || 0 == strcasecmp("-Infinity", str) || 0 == strcasecmp("NaN", str)) {
+            raise_wab(obj);
+        }
+        oj_dump_raw(str, RSTRING_LEN(rstr), out);
     } else if (resolve_wab_uuid_class() == clas) {
         oj_dump_str(oj_safe_string_convert(obj), depth, out, false);
     } else if (resolve_uri_http_class() == clas) {
