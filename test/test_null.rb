@@ -105,6 +105,27 @@ class NullJuice < Minitest::Test
     assert(false, '*** expected an exception')
   end
 
+  # BigDecimal non-finite values must behave like the Float equivalents.
+  def test_bigdecimal_nonfinite_dump
+    %w[NaN Infinity -Infinity].each do |v|
+      bd = BigDecimal(v)
+
+      # :nan :auto (the default) and :raise and :word all raise for Floats.
+      assert_raises(TypeError) { Oj.dump(bd) }
+      assert_raises(TypeError) { Oj.dump(bd, :nan => :auto) }
+      assert_raises(TypeError) { Oj.dump(bd, :nan => :raise) }
+      assert_raises(TypeError) { Oj.dump(bd, :nan => :word) }
+
+      assert_equal('null', Oj.dump(bd, :nan => :null))
+      assert_nil(Oj.load(Oj.dump(bd, :nan => :null)))
+    end
+
+    assert_equal('3.3e14159265358979323846', Oj.dump(BigDecimal('NaN'), :nan => :huge))
+    assert_equal('3.0e14159265358979323846', Oj.dump(BigDecimal('Infinity'), :nan => :huge))
+    assert_equal('-3.0e14159265358979323846', Oj.dump(BigDecimal('-Infinity'), :nan => :huge))
+    assert_raises(Oj::ParseError) { Oj.load(Oj.dump(BigDecimal('NaN'), :nan => :huge)) }
+  end
+
   def test_string
     dump_and_load('', false)
     dump_and_load('abc', false)

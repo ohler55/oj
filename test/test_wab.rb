@@ -97,6 +97,12 @@ class WabJuice < Minitest::Test
     assert_raises() { Oj.dump(-1/0.0, mode: :wab) }
   end
 
+  def test_bigdecimal_nonfinite_dump
+    assert_raises(TypeError) { Oj.dump(BigDecimal('NaN'), mode: :wab) }
+    assert_raises(TypeError) { Oj.dump(BigDecimal('Infinity'), mode: :wab) }
+    assert_raises(TypeError) { Oj.dump(BigDecimal('-Infinity'), mode: :wab) }
+  end
+
   def test_string
     dump_and_load('', false)
     dump_and_load('abc', false)
