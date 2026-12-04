@@ -231,8 +231,7 @@ static void dump_obj(VALUE obj, int depth, Out out, bool as_ok) {
         volatile VALUE rstr = oj_safe_string_convert(obj);
         const char    *str  = RSTRING_PTR(rstr);
 
-        if (0 == strcasecmp("Infinity", str) || 0 == strcasecmp("-Infinity", str) ||
-            0 == strcasecmp("NaN", str)) {
+        if (0 == strcasecmp("Infinity", str) || 0 == strcasecmp("-Infinity", str) || 0 == strcasecmp("NaN", str)) {
             raise_wab(obj);
         }
         oj_dump_raw(str, RSTRING_LEN(rstr), out);
