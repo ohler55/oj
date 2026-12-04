@@ -510,9 +510,10 @@ static void raise_invalid_unicode(const char *str, int len, int pos) {
 }
 
 static const char *dump_unicode(const char *str, const char *end, Out out, const char *orig) {
-    uint32_t code = 0;
-    uint8_t  b    = *(uint8_t *)str;
-    int      i, cnt;
+    uint32_t    code = 0;
+    uint8_t     b    = *(uint8_t *)str;
+    int         i, cnt;
+    const char *start = str;
 
     if (0xC0 == (0xE0 & b)) {
         cnt  = 1;
@@ -540,6 +541,12 @@ static const char *dump_unicode(const char *str, const char *end, Out out, const
             raise_invalid_unicode(orig, (int)(end - orig), (int)(str - orig));
         }
         code = (code << 6) | (b & 0x0000003F);
+    }
+    if (0x0000D800 <= code && code <= 0x0000DFFF) {
+        // A surrogate is not a Unicode scalar value and its UTF-8 encoding is
+        // invalid. Escaping it as a lone \udXXX would produce a string that
+        // oj's own parser rejects, so treat it like any other invalid sequence.
+        raise_invalid_unicode(orig, (int)(end - orig), (int)(start - orig));
     }
     if (0x0000FFFF < code) {
         uint32_t c1;
