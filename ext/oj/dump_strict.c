@@ -347,8 +347,21 @@ static void dump_data_null(VALUE obj, int depth, Out out, bool as_ok) {
 
     if (oj_bigdecimal_class == clas) {
         volatile VALUE rstr = oj_safe_string_convert(obj);
+        const char    *str  = RSTRING_PTR(rstr);
+        size_t         len  = RSTRING_LEN(rstr);
 
-        oj_dump_raw(RSTRING_PTR(rstr), RSTRING_LEN(rstr), out);
+        // A non-finite BigDecimal has to go through the same checks as a
+        // non-finite Float or the bare word would be written out and rejected
+        // by a null mode load.
+        if (0 == strcasecmp("Infinity", str)) {
+            dump_nan_strict(obj, out, true, false);
+        } else if (0 == strcasecmp("-Infinity", str)) {
+            dump_nan_strict(obj, out, false, false);
+        } else if (0 == strcasecmp("NaN", str)) {
+            dump_nan_strict(obj, out, true, true);
+        } else {
+            oj_dump_raw(str, len, out);
+        }
     } else {
         oj_dump_nil(Qnil, depth, out, false);
     }
