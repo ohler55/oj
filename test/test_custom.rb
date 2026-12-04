@@ -1000,6 +1000,48 @@ class CustomJuice < Minitest::Test
     loaded
   end
 
+  def test_lone_surrogate_raises_with_ascii_escape
+    lone_surrogates.each do |name, str|
+      assert_raises(EncodingError, "lone #{name} surrogate with :ascii") do
+        Oj.dump(str, :mode => :custom, :escape_mode => :ascii)
+      end
+    end
+  end
+
+  def test_lone_surrogate_raises_with_xss_safe_escape
+    lone_surrogates.each do |name, str|
+      assert_raises(EncodingError, "lone #{name} surrogate with :xss_safe") do
+        Oj.dump(str, :mode => :custom, :escape_mode => :xss_safe)
+      end
+    end
+  end
+
+  def test_lone_surrogate_in_container_raises
+    lone_surrogates.each do |name, str|
+      assert_raises(EncodingError, "lone #{name} surrogate in an array") do
+        Oj.dump([str], :mode => :custom, :escape_mode => :ascii)
+      end
+      assert_raises(EncodingError, "lone #{name} surrogate as a key") do
+        Oj.dump({ str => 1 }, :mode => :custom, :escape_mode => :xss_safe)
+      end
+    end
+  end
+
+  def test_astral_and_replacement_chars_still_escape
+    str  = "\u{1F600}\uFFFD"
+    json = Oj.dump(str, :mode => :custom, :escape_mode => :ascii)
+
+    assert_equal(%{"\\ud83d\\ude00\\ufffd"}, json)
+    assert_equal(str, Oj.load(json, :mode => :custom))
+  end
+
+  def lone_surrogates
+    {
+      'high' => "\xED\xA0\x80".b.force_encoding('UTF-8'),
+      'low'  => "\xED\xB0\x80".b.force_encoding('UTF-8')
+    }
+  end
+
   def dump_load_dump(obj, trace=false, options={})
     options = options.merge(:indent => 2, :mode => :custom)
     json = Oj.dump(obj, options)
