@@ -56,10 +56,10 @@ static void dump_data(VALUE obj, int depth, Out out, bool as_ok) {
             if (No != out->opts->bigdec_as_num) {
                 oj_dump_raw(str, len, out);
             } else if (0 == strcasecmp("Infinity", str)) {
-                str = oj_nan_str(obj, out->opts->dump_opts.nan_dump, out->opts->mode, true, &len);
+                str = oj_nan_str(obj, out->opts->dump_opts.nan_dump, out->opts->mode, true, false, &len);
                 oj_dump_raw(str, len, out);
             } else if (0 == strcasecmp("-Infinity", str)) {
-                str = oj_nan_str(obj, out->opts->dump_opts.nan_dump, out->opts->mode, false, &len);
+                str = oj_nan_str(obj, out->opts->dump_opts.nan_dump, out->opts->mode, false, false, &len);
                 oj_dump_raw(str, len, out);
             } else {
                 oj_dump_cstr(str, len, 0, 0, out);
@@ -79,10 +79,10 @@ static void dump_obj(VALUE obj, int depth, Out out, bool as_ok) {
         size_t         len  = RSTRING_LEN(rstr);
 
         if (0 == strcasecmp("Infinity", str)) {
-            str = oj_nan_str(obj, out->opts->dump_opts.nan_dump, out->opts->mode, true, &len);
+            str = oj_nan_str(obj, out->opts->dump_opts.nan_dump, out->opts->mode, true, false, &len);
             oj_dump_raw(str, len, out);
         } else if (0 == strcasecmp("-Infinity", str)) {
-            str = oj_nan_str(obj, out->opts->dump_opts.nan_dump, out->opts->mode, false, &len);
+            str = oj_nan_str(obj, out->opts->dump_opts.nan_dump, out->opts->mode, false, false, &len);
             oj_dump_raw(str, len, out);
         } else {
             oj_dump_raw(str, len, out);

@@ -433,20 +433,24 @@ inline static size_t rails_friendly_size(const uint8_t *str, size_t len) {
 #endif /* HAVE_SIMD_NEON */
 }
 
-const char *oj_nan_str(VALUE obj, int opt, int mode, bool plus, size_t *lenp) {
+const char *oj_nan_str(VALUE obj, int opt, int mode, bool plus, bool nan, size_t *lenp) {
     const char *str = NULL;
 
     if (AutoNan == opt) {
         switch (mode) {
         case CompatMode: opt = WordNan; break;
         case StrictMode: opt = RaiseNan; break;
+        case CustomMode: opt = NullNan; break;
         default: break;
         }
     }
     switch (opt) {
     case RaiseNan: raise_strict(obj); break;
     case WordNan:
-        if (plus) {
+        if (nan) {
+            str   = "NaN";
+            *lenp = 3;
+        } else if (plus) {
             str   = "Infinity";
             *lenp = 8;
         } else {
@@ -460,7 +464,10 @@ const char *oj_nan_str(VALUE obj, int opt, int mode, bool plus, size_t *lenp) {
         break;
     case HugeNan:
     default:
-        if (plus) {
+        if (nan) {
+            str   = nan_val;
+            *lenp = sizeof(nan_val) - 1;
+        } else if (plus) {
             str   = inf_val;
             *lenp = sizeof(inf_val) - 1;
         } else {
