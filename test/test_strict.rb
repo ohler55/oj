@@ -657,6 +657,36 @@ class StrictJuice < Minitest::Test
     assert_raises(IOError) { Oj.load(OneReadIO.new(json[0, 1500]), mode: :strict) }
   end
 
+  def test_lone_surrogate_raises_with_ascii_escape
+    lone_surrogates.each do |name, str|
+      assert_raises(EncodingError, "lone #{name} surrogate with :ascii") do
+        Oj.dump(str, :mode => :strict, :escape_mode => :ascii)
+      end
+    end
+  end
+
+  def test_lone_surrogate_raises_with_xss_safe_escape
+    lone_surrogates.each do |name, str|
+      assert_raises(EncodingError, "lone #{name} surrogate with :xss_safe") do
+        Oj.dump(str, :mode => :strict, :escape_mode => :xss_safe)
+      end
+    end
+  end
+
+  def test_astral_pair_still_escapes_and_round_trips
+    json = Oj.dump("\u{1F600}", :mode => :strict, :escape_mode => :ascii)
+
+    assert_equal(%{"\\ud83d\\ude00"}, json)
+    assert_equal("\u{1F600}", Oj.strict_load(json))
+  end
+
+  def lone_surrogates
+    {
+      'high' => "\xED\xA0\x80".b.force_encoding('UTF-8'),
+      'low'  => "\xED\xB0\x80".b.force_encoding('UTF-8')
+    }
+  end
+
   def dump_and_load(obj, trace=false)
     json = Oj.dump(obj, :indent => 2)
     puts json if trace
