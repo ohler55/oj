@@ -341,6 +341,19 @@ class ObjectJuice < Minitest::Test
     dump_and_load("a\u0041", false)
   end
 
+  # The bytes of a String that was not UTF-8 used to be dumped as they were,
+  # so a UTF-16LE string came out as its raw bytes instead of the text it
+  # encodes. It is converted to UTF-8 now, as the other modes already did.
+  def test_non_utf8_string
+    s = 'あ'.encode('UTF-16LE')
+    assert_equal(%{"あ"}, Oj.dump(s))
+    assert_equal(%{"あ"}, Oj.dump(s, :mode => :custom))
+    assert_equal('あ', Oj.load(Oj.dump(s)))
+    h = {s => 1}
+    assert_equal(%{{"あ":1}}, Oj.dump(h))
+    assert_equal({'あ' => 1}, Oj.load(Oj.dump(h)))
+  end
+
   def test_symbol
     dump_and_load(:abc, false)
     dump_and_load(':abc', false)
