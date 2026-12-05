@@ -192,11 +192,19 @@ static void dump_str_class(VALUE obj, VALUE clas, int depth, Out out) {
     if (Qundef != clas && rb_cString != clas) {
         dump_obj_attrs(obj, clas, 0, depth, out);
     } else {
+        int idx = RB_ENCODING_GET(obj);
+
+        if (oj_utf8_encoding_index != idx && !rb_enc_str_asciionly_p(obj)) {
+            rb_encoding *enc = rb_enc_from_index(idx);
+
+            obj = rb_str_conv_enc(obj, enc, oj_utf8_encoding);
+        }
         const char *s   = RSTRING_PTR(obj);
         size_t      len = RSTRING_LEN(obj);
         char        s1  = s[1];
 
         oj_dump_cstr(s, len, 0, (':' == *s || ('^' == *s && ('r' == s1 || 'i' == s1))), out);
+        RB_GC_GUARD(obj);
     }
 }
 
