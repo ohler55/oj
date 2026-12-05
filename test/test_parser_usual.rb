@@ -22,6 +22,17 @@ class UsualTest < Minitest::Test
     end
   end
 
+  # :object is still in the accepted-mode list but has no delegate yet. The arm
+  # used to be empty, so construction succeeded with start left NULL and the
+  # first parse segfaulted.
+  def test_object_mode_raises_instead_of_segfaulting
+    [:object, 'object'].each do |mode|
+      error = assert_raises(ArgumentError) { Oj::Parser.new(mode).parse('{}') }
+
+      assert_equal(':object mode is not yet implemented', error.message)
+    end
+  end
+
   def test_nil
     parser = Oj::Parser.new(:usual)
 
