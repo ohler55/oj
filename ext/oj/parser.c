@@ -1371,7 +1371,7 @@ static VALUE parser_new(int argc, VALUE *argv, VALUE self) {
                 0 == strcmp("compat", ms)) {
                 oj_set_parser_usual(p);
             } else if (0 == strcmp("object", ms)) {
-                // TBD
+                rb_raise(rb_eArgError, ":object mode is not yet implemented");
             } else if (0 == strcmp("saj", ms)) {
                 oj_set_parser_saj(p);
             } else if (0 == strcmp("validate", ms)) {
