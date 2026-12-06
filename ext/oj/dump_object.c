@@ -188,15 +188,37 @@ static void dump_array(VALUE obj, int depth, Out out, bool as_ok) {
     dump_array_class(obj, rb_obj_class(obj), depth, out);
 }
 
+// Convert a String to UTF-8 so the dump writes the text it encodes instead of
+// its bytes, the way oj_dump_str() in dump.c does. The String itself is
+// returned when no conversion is needed. A binary String is left alone: it
+// cannot be converted anyway and rb_str_conv_enc() allocates on every attempt.
+// The caller has to keep the result reachable until it is done with the bytes.
+static VALUE str_to_utf8(VALUE obj) {
+    int idx = RB_ENCODING_GET(obj);
+
+    if (oj_utf8_encoding_index != idx && rb_ascii8bit_encindex() != idx && !rb_enc_str_asciionly_p(obj)) {
+        rb_encoding *enc = rb_enc_from_index(idx);
+
+        obj = rb_str_conv_enc(obj, enc, oj_utf8_encoding);
+    }
+    return obj;
+}
+
 static void dump_str_class(VALUE obj, VALUE clas, int depth, Out out) {
     if (Qundef != clas && rb_cString != clas) {
         dump_obj_attrs(obj, clas, 0, depth, out);
     } else {
-        const char *s   = RSTRING_PTR(obj);
-        size_t      len = RSTRING_LEN(obj);
-        char        s1  = s[1];
+        const char *s;
+        size_t      len;
+        char        s1;
+
+        obj = str_to_utf8(obj);
+        s   = RSTRING_PTR(obj);
+        len = RSTRING_LEN(obj);
+        s1  = s[1];
 
         oj_dump_cstr(s, len, 0, (':' == *s || ('^' == *s && ('r' == s1 || 'i' == s1))), out);
+        RB_GC_GUARD(obj);
     }
 }
 
@@ -263,6 +285,11 @@ static int hash_cb(VALUE key, VALUE value, VALUE ov) {
         break;
 
     case T_STRING:
+        // The key is checked and written as UTF-8, so a key in another
+        // encoding is seen as the text it encodes. A key that reads "^o" only
+        // after the conversion would otherwise be written as a bare key and
+        // load would take it for one of oj's own.
+        key = str_to_utf8(key);
         if (!caret_key_needs_pair(out, key)) {
             dump_str_class(key, Qundef, depth, out);
             *out->cur++ = ':';
@@ -314,6 +341,7 @@ static int hash_cb(VALUE key, VALUE value, VALUE ov) {
     }
     out->depth  = depth;
     *out->cur++ = ',';
+    RB_GC_GUARD(key);
 
     return ST_CONTINUE;
 }
@@ -532,7 +560,7 @@ static void dump_obj_attrs(VALUE obj, VALUE clas, slot_t id, int depth, Out out)
         *out->cur++ = ',';
         fill_indent(out, d2);
         APPEND_CHARS(out->cur, "\"self\":", 7);
-        oj_dump_cstr(RSTRING_PTR(obj), RSTRING_LEN(obj), 0, 0, out);
+        dump_str_class(obj, Qundef, depth + 1, out);
         break;
     case T_ARRAY:
         assure_size(out, d2 * out->indent + 14);

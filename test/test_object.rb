@@ -169,6 +169,10 @@ class ObjectJuice < Minitest::Test
     alias == eql?
   end
 
+  # A String subclass with nothing else on it, for the dump of its self.
+  class MyStr < String
+  end
+
   class AutoArray < Array
     attr_accessor :safe
 
@@ -341,6 +345,46 @@ class ObjectJuice < Minitest::Test
     dump_and_load("a\u0041", false)
   end
 
+  # The bytes of a String that was not UTF-8 used to be dumped as they were,
+  # so a UTF-16LE string came out as its raw bytes instead of the text it
+  # encodes. It is converted to UTF-8 now, as the other modes already did.
+  def test_non_utf8_string
+    s = 'あ'.encode('UTF-16LE')
+    assert_equal(%{"あ"}, Oj.dump(s))
+    assert_equal(%{"あ"}, Oj.dump(s, :mode => :custom))
+    assert_equal('あ', Oj.load(Oj.dump(s)))
+    h = {s => 1}
+    assert_equal(%{{"あ":1}}, Oj.dump(h))
+    assert_equal({'あ' => 1}, Oj.load(Oj.dump(h)))
+    # The ':' the value is escaped for is the one the converted text starts
+    # with, not the first byte: UTF-16BE starts with a NUL byte, UTF-16LE with
+    # a ':' byte.
+    s = ':abc'.encode('UTF-16BE')
+    assert_equal(%{"\\u003aabc"}, Oj.dump(s, :mode => :object))
+    assert_equal(':abc', Oj.load(Oj.dump(s, :mode => :object), :mode => :object))
+  end
+
+  # The self of a String subclass is written through dump_str_class() now, so
+  # it is converted like a plain String and escaped for a leading ':'.
+  def test_non_utf8_string_subclass
+    s = MyStr.new('あ'.encode('UTF-16LE'))
+    json = Oj.dump(s, :mode => :object)
+    assert_equal(%{{"^o":"ObjectJuice::MyStr","self":"あ"}}, json)
+    loaded = Oj.load(json, :mode => :object)
+    assert_equal(MyStr, loaded.class)
+    assert_equal('あ', loaded)
+    json = Oj.dump({s => 1}, :mode => :object)
+    assert_equal(%{{"あ":1}}, json)
+    assert_equal({'あ' => 1}, Oj.load(json, :mode => :object))
+    # An unescaped ':' in self used to make load raise TypeError.
+    s = MyStr.new(':abc')
+    json = Oj.dump(s, :mode => :object)
+    assert_equal(%{{"^o":"ObjectJuice::MyStr","self":"\\u003aabc"}}, json)
+    loaded = Oj.load(json, :mode => :object)
+    assert_equal(MyStr, loaded.class)
+    assert_equal(':abc', loaded)
+  end
+
   def test_symbol
     dump_and_load(:abc, false)
     dump_and_load(':abc', false)
@@ -474,6 +518,25 @@ class ObjectJuice < Minitest::Test
     # The keys of pairs that older versions wrote are not symbolized.
     h = Oj.load('{"^#1":["^o",1],":^o":2}', :mode => :object, :symbol_keys => true)
     assert_equal({'^o' => 1, :'^o' => 2}, h)
+  end
+
+  # A key in another encoding was checked for a leading ^ before it was
+  # converted, so a UTF-16LE "^o" did not look like one and was written as a
+  # plain key. The conversion then wrote "^o" and load took it for one of its
+  # own, building a Gem::Version from the value.
+  def test_encoded_hash_keys_starting_with_caret
+    %w[UTF-16LE UTF-16BE UTF-32LE].each do |enc|
+      h = {'^o'.encode(enc) => 'Gem::Version', '^#1'.encode(enc) => [2, 3]}
+      json = Oj.dump(h, :mode => :object)
+      assert_equal({'^o' => 'Gem::Version', '^#1' => [2, 3]},
+                   Oj.load(json, :mode => :object), json)
+    end
+    h = {'^c'.encode('UTF-16LE') => 'File'}
+    json = Oj.dump(h, :mode => :object)
+    assert_equal({'^c' => 'File'}, Oj.load(json, :mode => :object), json)
+    h = {'a' => 1, '^#1'.encode('UTF-16LE') => [2, 3]}
+    json = Oj.dump(h, :mode => :object)
+    assert_equal({'a' => 1, '^#1' => [2, 3]}, Oj.load(json, :mode => :object), json)
   end
 
   # A path segment that resolved to something other than a class or module was
