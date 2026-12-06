@@ -560,7 +560,7 @@ static void dump_obj_attrs(VALUE obj, VALUE clas, slot_t id, int depth, Out out)
         *out->cur++ = ',';
         fill_indent(out, d2);
         APPEND_CHARS(out->cur, "\"self\":", 7);
-        oj_dump_cstr(RSTRING_PTR(obj), RSTRING_LEN(obj), 0, 0, out);
+        dump_str_class(obj, Qundef, depth + 1, out);
         break;
     case T_ARRAY:
         assure_size(out, d2 * out->indent + 14);
