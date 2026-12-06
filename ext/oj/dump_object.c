@@ -190,12 +190,13 @@ static void dump_array(VALUE obj, int depth, Out out, bool as_ok) {
 
 // Convert a String to UTF-8 so the dump writes the text it encodes instead of
 // its bytes, the way oj_dump_str() in dump.c does. The String itself is
-// returned when no conversion is needed. The caller has to keep the result
-// reachable until it is done with the bytes.
+// returned when no conversion is needed. A binary String is left alone: it
+// cannot be converted anyway and rb_str_conv_enc() allocates on every attempt.
+// The caller has to keep the result reachable until it is done with the bytes.
 static VALUE str_to_utf8(VALUE obj) {
     int idx = RB_ENCODING_GET(obj);
 
-    if (oj_utf8_encoding_index != idx && !rb_enc_str_asciionly_p(obj)) {
+    if (oj_utf8_encoding_index != idx && rb_ascii8bit_encindex() != idx && !rb_enc_str_asciionly_p(obj)) {
         rb_encoding *enc = rb_enc_from_index(idx);
 
         obj = rb_str_conv_enc(obj, enc, oj_utf8_encoding);
