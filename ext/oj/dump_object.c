@@ -188,20 +188,33 @@ static void dump_array(VALUE obj, int depth, Out out, bool as_ok) {
     dump_array_class(obj, rb_obj_class(obj), depth, out);
 }
 
+// Convert a String to UTF-8 so the dump writes the text it encodes instead of
+// its bytes, the way oj_dump_str() in dump.c does. The String itself is
+// returned when no conversion is needed. The caller has to keep the result
+// reachable until it is done with the bytes.
+static VALUE str_to_utf8(VALUE obj) {
+    int idx = RB_ENCODING_GET(obj);
+
+    if (oj_utf8_encoding_index != idx && !rb_enc_str_asciionly_p(obj)) {
+        rb_encoding *enc = rb_enc_from_index(idx);
+
+        obj = rb_str_conv_enc(obj, enc, oj_utf8_encoding);
+    }
+    return obj;
+}
+
 static void dump_str_class(VALUE obj, VALUE clas, int depth, Out out) {
     if (Qundef != clas && rb_cString != clas) {
         dump_obj_attrs(obj, clas, 0, depth, out);
     } else {
-        int idx = RB_ENCODING_GET(obj);
+        const char *s;
+        size_t      len;
+        char        s1;
 
-        if (oj_utf8_encoding_index != idx && !rb_enc_str_asciionly_p(obj)) {
-            rb_encoding *enc = rb_enc_from_index(idx);
-
-            obj = rb_str_conv_enc(obj, enc, oj_utf8_encoding);
-        }
-        const char *s   = RSTRING_PTR(obj);
-        size_t      len = RSTRING_LEN(obj);
-        char        s1  = s[1];
+        obj = str_to_utf8(obj);
+        s   = RSTRING_PTR(obj);
+        len = RSTRING_LEN(obj);
+        s1  = s[1];
 
         oj_dump_cstr(s, len, 0, (':' == *s || ('^' == *s && ('r' == s1 || 'i' == s1))), out);
         RB_GC_GUARD(obj);
@@ -271,6 +284,11 @@ static int hash_cb(VALUE key, VALUE value, VALUE ov) {
         break;
 
     case T_STRING:
+        // The key is checked and written as UTF-8, so a key in another
+        // encoding is seen as the text it encodes. A key that reads "^o" only
+        // after the conversion would otherwise be written as a bare key and
+        // load would take it for one of oj's own.
+        key = str_to_utf8(key);
         if (!caret_key_needs_pair(out, key)) {
             dump_str_class(key, Qundef, depth, out);
             *out->cur++ = ':';
@@ -322,6 +340,7 @@ static int hash_cb(VALUE key, VALUE value, VALUE ov) {
     }
     out->depth  = depth;
     *out->cur++ = ',';
+    RB_GC_GUARD(key);
 
     return ST_CONTINUE;
 }
