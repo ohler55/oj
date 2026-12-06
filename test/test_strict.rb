@@ -728,8 +728,10 @@ class StrictJuice < Minitest::Test
       'above range U+1FFFFF'   => "\xF7\xBF\xBF\xBF",
       'obsolete 5-byte'        => "\xF8\x88\x80\x80\x80",
       'obsolete 5-byte max'    => "\xFB\xBF\xBF\xBF\xBF",
+      'overlong 5-byte NUL'    => "\xF8\x80\x80\x80\x80",
       'obsolete 6-byte'        => "\xFC\x84\x80\x80\x80\x80",
       'obsolete 6-byte max'    => "\xFD\xBF\xBF\xBF\xBF\xBF",
+      'overlong 6-byte NUL'    => "\xFC\x80\x80\x80\x80\x80",
       'valid then above range' => "\xF0\x9F\x98\x80\xF4\x90\x80\x80",
       'overlong then ASCII'    => "\xC0\x80A"
     }.transform_values { |str| str.b.force_encoding('UTF-8') }
