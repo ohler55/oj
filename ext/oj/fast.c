@@ -1701,15 +1701,7 @@ static VALUE doc_dump(int argc, VALUE *argv, VALUE self) {
         volatile VALUE rjson;
 
         if (0 == filename) {
-            struct _out out;
-
-            oj_out_init(&out);
-
-            out.omit_nil = oj_default_options.dump_opts.omit_nil;
-            oj_dump_leaf_to_json(leaf, &oj_default_options, &out);
-            rjson = rb_str_new2(out.buf);
-
-            oj_out_free(&out);
+            rjson = oj_dump_leaf_to_str(leaf, &oj_default_options);
         } else {
             oj_write_leaf_to_file(leaf, filename, &oj_default_options);
             rjson = Qnil;

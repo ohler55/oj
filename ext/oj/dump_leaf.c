@@ -137,26 +137,66 @@ void oj_dump_leaf_to_json(Leaf leaf, Options copts, Out out) {
     dump_leaf(leaf, 0, out);
 }
 
-void oj_write_leaf_to_file(Leaf leaf, const char *path, Options copts) {
-    struct _out out;
-    size_t      size;
-    FILE       *f;
+struct leaf_arg {
+    Leaf        leaf;
+    const char *path;
+    Options     copts;
+    Out         out;
+};
+
+static VALUE leaf_out_free(VALUE out) {
+    oj_out_free((Out)out);
+
+    return Qnil;
+}
+
+static VALUE leaf_to_str_body(VALUE a) {
+    struct leaf_arg *arg = (struct leaf_arg *)a;
+
+    oj_dump_leaf_to_json(arg->leaf, arg->copts, arg->out);
+
+    return rb_str_new2(arg->out->buf);
+}
+
+VALUE oj_dump_leaf_to_str(Leaf leaf, Options copts) {
+    struct _out     out;
+    struct leaf_arg arg = {leaf, NULL, copts, &out};
 
     oj_out_init(&out);
 
     out.omit_nil = copts->dump_opts.omit_nil;
-    oj_dump_leaf_to_json(leaf, copts, &out);
-    size = out.cur - out.buf;
-    if (0 == (f = fopen(path, "w"))) {
+
+    return rb_ensure(leaf_to_str_body, (VALUE)&arg, leaf_out_free, (VALUE)&out);
+}
+
+static VALUE leaf_to_file_body(VALUE a) {
+    struct leaf_arg *arg = (struct leaf_arg *)a;
+    Out              out = arg->out;
+    size_t           size;
+    FILE            *f;
+
+    oj_dump_leaf_to_json(arg->leaf, arg->copts, out);
+    size = out->cur - out->buf;
+    if (0 == (f = fopen(arg->path, "w"))) {
         rb_raise(rb_eIOError, "%s\n", strerror(errno));
     }
-    if (size != fwrite(out.buf, 1, size, f)) {
-        int err = ferror(f);
+    if (size != fwrite(out->buf, 1, size, f)) {
+        int err = errno;
 
+        fclose(f);
         rb_raise(rb_eIOError, "Write failed. [%d:%s]\n", err, strerror(err));
     }
-
-    oj_out_free(&out);
-
     fclose(f);
+
+    return Qnil;
+}
+
+void oj_write_leaf_to_file(Leaf leaf, const char *path, Options copts) {
+    struct _out     out;
+    struct leaf_arg arg = {leaf, path, copts, &out};
+
+    oj_out_init(&out);
+
+    out.omit_nil = copts->dump_opts.omit_nil;
+    rb_ensure(leaf_to_file_body, (VALUE)&arg, leaf_out_free, (VALUE)&out);
 }
