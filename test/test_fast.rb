@@ -658,6 +658,51 @@ class DocTest < Minitest::Test
     end
   end
 
+  # Each failure below comes after the output has grown past the stack buffer.
+  # Nothing is kept alive so that a leak checker sees the buffer as lost.
+  def test_dump_raise_frees_output
+    json = %([#{(1..20_000).to_a.join(',')},"\xED\xA0\x80"])
+    Oj.default_options = { escape_mode: :ascii }
+    Dir.mktmpdir do |dir|
+      out = File.join(dir, 'out.json')
+      Oj::Doc.open(json) do |doc|
+        assert_raises(EncodingError) { doc.dump }
+        assert_raises(EncodingError) { doc.dump(nil, out) }
+      end
+      refute_path_exists(out)
+    end
+  end
+
+  def test_dump_open_failure_frees_output
+    json = "[#{(1..20_000).to_a.join(',')}]"
+    Dir.mktmpdir do |dir|
+      Oj::Doc.open(json) do |doc|
+        assert_raises(IOError) { doc.dump(nil, File.join(dir, 'missing', 'out.json')) }
+      end
+    end
+  end
+
+  def test_dump_write_failure_closes_file
+    skip 'needs /dev/full and /proc/self/fd' unless File.writable?('/dev/full') && File.directory?('/proc/self/fd')
+
+    dev_full_fds = lambda do
+      Dir.children('/proc/self/fd').count do |fd|
+        File.readlink("/proc/self/fd/#{fd}") == '/dev/full'
+      rescue SystemCallError
+        false
+      end
+    end
+    json = "[#{(1..20_000).to_a.join(',')}]"
+    Oj::Doc.open(json) do |doc|
+      fds = dev_full_fds.call
+      3.times do
+        e = assert_raises(IOError) { doc.dump(nil, '/dev/full') }
+        assert_includes(e.message, Errno::ENOSPC.new.message)
+      end
+      assert_equal(fds, dev_full_fds.call)
+    end
+  end
+
   def test_dump_negative_indent
     json = ('[' * 1000) + %("#{'x' * 2200}") + (']' * 1000)
     Oj.default_options = { indent: -1 }
