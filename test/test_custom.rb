@@ -1042,6 +1042,76 @@ class CustomJuice < Minitest::Test
     }
   end
 
+  def test_overlong_scalars_raise_with_ascii_escape
+    invalid_unicode_scalars.each do |name, str|
+      assert_raises(EncodingError, "#{name} with :ascii") do
+        Oj.dump(str, :mode => :custom, :escape_mode => :ascii)
+      end
+    end
+  end
+
+  def test_overlong_scalars_raise_with_xss_safe_escape
+    invalid_unicode_scalars.each do |name, str|
+      assert_raises(EncodingError, "#{name} with :xss_safe") do
+        Oj.dump(str, :mode => :custom, :escape_mode => :xss_safe)
+      end
+    end
+  end
+
+  def test_overlong_scalars_in_container_raise
+    invalid_unicode_scalars.each do |name, str|
+      assert_raises(EncodingError, "#{name} in an array") do
+        Oj.dump([str], :mode => :custom, :escape_mode => :ascii)
+      end
+      assert_raises(EncodingError, "#{name} as a key") do
+        Oj.dump({ str => 1 }, :mode => :custom, :escape_mode => :xss_safe)
+      end
+    end
+  end
+
+  def test_boundary_scalars_still_escape_and_round_trip
+    boundary_scalars.each do |str, escaped|
+      [:ascii, :xss_safe].each do |esc|
+        json = Oj.dump(str, :mode => :custom, :escape_mode => esc)
+
+        assert_equal(%{"#{escaped}"}, json)
+        assert_equal(str, Oj.load(json, :mode => :custom))
+      end
+    end
+  end
+
+  # Shortest encodings of code points that are below the minimum for their
+  # sequence length, above U+10FFFF, or in the obsolete 5 and 6-byte forms.
+  def invalid_unicode_scalars
+    {
+      'overlong 2-byte NUL'    => "\xC0\x80",
+      'overlong 2-byte 0x7F'   => "\xC1\xBF",
+      'overlong 3-byte NUL'    => "\xE0\x80\x80",
+      'overlong 3-byte 0x7FF'  => "\xE0\x9F\xBF",
+      'overlong 4-byte NUL'    => "\xF0\x80\x80\x80",
+      'overlong 4-byte 0xFFFF' => "\xF0\x8F\xBF\xBF",
+      'above range U+110000'   => "\xF4\x90\x80\x80",
+      'above range U+1FFFFF'   => "\xF7\xBF\xBF\xBF",
+      'obsolete 5-byte'        => "\xF8\x88\x80\x80\x80",
+      'obsolete 5-byte max'    => "\xFB\xBF\xBF\xBF\xBF",
+      'overlong 5-byte NUL'    => "\xF8\x80\x80\x80\x80",
+      'obsolete 6-byte'        => "\xFC\x84\x80\x80\x80\x80",
+      'obsolete 6-byte max'    => "\xFD\xBF\xBF\xBF\xBF\xBF",
+      'overlong 6-byte NUL'    => "\xFC\x80\x80\x80\x80\x80",
+      'valid then above range' => "\xF0\x9F\x98\x80\xF4\x90\x80\x80",
+      'overlong then ASCII'    => "\xC0\x80A"
+    }.transform_values { |str| str.b.force_encoding('UTF-8') }
+  end
+
+  def boundary_scalars
+    {
+      "\u0080"     => "\\u0080",
+      "\u0800"     => "\\u0800",
+      "\u{10000}"  => "\\ud800\\udc00",
+      "\u{10FFFF}" => "\\udbff\\udfff"
+    }
+  end
+
   def dump_load_dump(obj, trace=false, options={})
     options = options.merge(:indent => 2, :mode => :custom)
     json = Oj.dump(obj, options)

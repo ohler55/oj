@@ -511,27 +511,34 @@ static void raise_invalid_unicode(const char *str, int len, int pos) {
 
 static const char *dump_unicode(const char *str, const char *end, Out out, const char *orig) {
     uint32_t    code = 0;
+    uint32_t    min  = 0;
     uint8_t     b    = *(uint8_t *)str;
     int         i, cnt;
     const char *start = str;
 
     if (0xC0 == (0xE0 & b)) {
         cnt  = 1;
+        min  = 0x00000080;
         code = b & 0x0000001F;
     } else if (0xE0 == (0xF0 & b)) {
         cnt  = 2;
+        min  = 0x00000800;
         code = b & 0x0000000F;
     } else if (0xF0 == (0xF8 & b)) {
         cnt  = 3;
+        min  = 0x00010000;
         code = b & 0x00000007;
     } else if (0xF8 == (0xFC & b)) {
         cnt  = 4;
+        min  = 0x00200000;
         code = b & 0x00000003;
     } else if (0xFC == (0xFE & b)) {
         cnt  = 5;
+        min  = 0x04000000;
         code = b & 0x00000001;
     } else {
         cnt = 0;
+        min = 0;
         raise_invalid_unicode(orig, (int)(end - orig), (int)(str - orig));
     }
     str++;
@@ -541,6 +548,14 @@ static const char *dump_unicode(const char *str, const char *end, Out out, const
             raise_invalid_unicode(orig, (int)(end - orig), (int)(str - orig));
         }
         code = (code << 6) | (b & 0x0000003F);
+    }
+    if (code < min || 0x0010FFFF < code) {
+        // An overlong encoding or a code point above U+10FFFF is not a Unicode
+        // scalar value. The escaped form would fold it to a different valid
+        // string so reject it like any other invalid sequence. The obsolete 5
+        // and 6-byte forms fall out of these two checks because their minimum
+        // legal values already exceed U+10FFFF.
+        raise_invalid_unicode(orig, (int)(end - orig), (int)(start - orig));
     }
     if (0x0000D800 <= code && code <= 0x0000DFFF) {
         // A surrogate is not a Unicode scalar value and its UTF-8 encoding is
