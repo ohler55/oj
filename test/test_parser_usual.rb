@@ -668,6 +668,53 @@ class UsualTest < Minitest::Test
     assert_equal(Auto, doc.class)
   end
 
+  # A Symbol used to be made from each name in a class path before the name was
+  # looked up. Such a Symbol is never freed, so every class name in a document
+  # that was not defined took up memory for good.
+  def test_missing_class_makes_no_symbols
+    [false, true].each do |class_cache|
+      p = Oj::Parser.new(:usual, create_id: '^')
+      p.class_cache = class_cache
+      p.missing_class = :ignore
+      before = Symbol.all_symbols.size
+      2000.times do |i|
+        name = "NoSuch#{class_cache ? 'Cached' : 'Class'}#{i}"
+        p.parse(%({"^":"#{name}","a":1}))
+        p.parse(%({"^":"UsualTest::#{name}","a":1}))
+        p.parse(%({"^":"#{name}::MyClass","a":1}))
+      end
+      assert_operator(Symbol.all_symbols.size - before, :<, 100)
+      assert_equal({ '^' => 'NoSuchClass', 'a' => 1 }, p.parse('{"^":"NoSuchClass","a":1}'))
+      assert_instance_of(MyClass, p.parse('{"^":"UsualTest::MyClass","a":1}'))
+      assert_instance_of(MyClass, p.parse('{"^":"Object::UsualTest::MyClass","a":1}'))
+      assert_instance_of(Object, p.parse('{"^":"Object","a":1}'))
+    end
+  end
+
+  # The names are built at run time so that no Symbol exists for them until the
+  # class is defined.
+  def test_missing_class_defined_later
+    name = %w[Defined After A Miss].join
+    json = %({"^":"UsualTest::#{name}","a":1})
+    p = Oj::Parser.new(:usual, create_id: '^')
+    assert_instance_of(Hash, p.parse(json))
+    UsualTest.const_set(name, Class.new)
+    assert_equal("UsualTest::#{name}", p.parse(json).class.name)
+
+    name = "UsualTest::Auto#{name}::Leaf#{name}"
+    p.missing_class = :auto
+    assert_equal(name, p.parse(%({"^":"#{name}","a":1})).class.name)
+  end
+
+  # The lookup is made with the name as UTF-8. It used to be made as US-ASCII,
+  # which raised an EncodingError for any name that was not all ASCII.
+  def test_create_id_non_ascii_class_name
+    UsualTest.const_set('Ünï', Class.new) unless UsualTest.const_defined?('Ünï', false)
+    p = Oj::Parser.new(:usual, create_id: '^')
+    assert_equal('UsualTest::Ünï', p.parse('{"^":"UsualTest::Ünï","a":1}').class.name)
+    assert_equal({ '^' => 'UsualTest::Ünknown', 'a' => 1 }, p.parse('{"^":"UsualTest::Ünknown","a":1}'))
+  end
+
   def test_long_attribute_names
     p = Oj::Parser.new(:usual, create_id: '^')
     [300, 2000].each do |len|

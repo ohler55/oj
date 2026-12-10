@@ -3,6 +3,7 @@
 #include "usual.h"
 
 #include "cache.h"
+#include "intern.h"
 #include "mem.h"
 #include "oj.h"
 #include "parser.h"
@@ -82,9 +83,9 @@ static VALUE form_attr(const char *str, size_t len) {
 
 static VALUE resolve_classname(VALUE mod, const char *classname, bool auto_define) {
     VALUE clas;
-    ID    ci = rb_intern(classname);
+    ID    ci = oj_const_id(classname);
 
-    if (rb_const_defined_at(mod, ci)) {
+    if (0 != ci && rb_const_defined_at(mod, ci)) {
         clas = rb_const_get_at(mod, ci);
         if (!RB_TYPE_P(clas, T_CLASS) && !RB_TYPE_P(clas, T_MODULE)) {
             clas = Qundef;

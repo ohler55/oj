@@ -153,11 +153,25 @@ ID oj_attr_intern(const char *key, size_t len) {
     return cache_intern(c, key, len);
 }
 
+// Returns the ID of a name if Ruby already has one and 0 if not. Every constant
+// has an ID so a name without one is not a class. rb_intern() must not be used
+// for this as it makes an ID, which is never freed, for each unknown name in a
+// document. rb_check_id() is given the Symbol so that one made by to_sym, which
+// has no ID yet, can still be collected.
+ID oj_const_id(const char *name) {
+    volatile VALUE sym = rb_check_symbol_cstr(name, (long)strlen(name), oj_utf8_encoding);
+
+    if (Qnil == sym) {
+        return 0;
+    }
+    return rb_check_id(&sym);
+}
+
 static VALUE resolve_classname(VALUE mod, const char *classname, int auto_define) {
     VALUE clas;
-    ID    ci = rb_intern(classname);
+    ID    ci = oj_const_id(classname);
 
-    if (rb_const_defined_at(mod, ci)) {
+    if (0 != ci && rb_const_defined_at(mod, ci)) {
         clas = rb_const_get_at(mod, ci);
         if (!RB_TYPE_P(clas, T_CLASS) && !RB_TYPE_P(clas, T_MODULE)) {
             clas = Qundef;
