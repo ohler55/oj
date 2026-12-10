@@ -135,6 +135,33 @@ class WabJuice < Minitest::Test
     end
   end
 
+  # The to_s of a URI element can change the array that is being dumped. The
+  # dump has to follow the array as it is now and still write valid JSON.
+  def test_array_changed_during_dump
+    a      = nil
+    change = nil
+    obj    = URI('http://opo.technology/sample')
+    obj.define_singleton_method(:to_s) do
+      change.call
+      super()
+    end
+    [2, 2000].each do |n|
+      tail = Array.new(n) { |i| "s#{i}" }
+      [
+        [-> { a.clear }, ['http://opo.technology/sample']],
+        [-> { a.pop(n - 1) }, ['http://opo.technology/sample', 's0']],
+        [-> { a.push(true) if a.size == n + 1 }, ['http://opo.technology/sample', *tail, true]],
+      ].each do |c, expect|
+        [0, 2].each do |indent|
+          a      = [obj, *tail]
+          change = c
+          json   = Oj.dump(a, mode: :wab, indent: indent)
+          assert_equal(expect, Oj.load(json, mode: :strict), "#{n} elements, indent #{indent}")
+        end
+      end
+    end
+  end
+
   # Hash
   def test_hash
     dump_and_load({}, false)

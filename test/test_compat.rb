@@ -396,6 +396,33 @@ class CompatJuice < Minitest::Test
     end
   end
 
+  # The to_json of an element can change the array that is being dumped. The
+  # dump has to follow the array as it is now and still write valid JSON.
+  def test_array_changed_during_dump
+    a      = nil
+    change = nil
+    obj    = Object.new
+    obj.define_singleton_method(:to_json) do |*|
+      change.call
+      '1'
+    end
+    [2, 2000].each do |n|
+      tail = Array.new(n) { |i| "s#{i}" }
+      [
+        [-> { a.clear }, [1]],
+        [-> { a.pop(n - 1) }, [1, 's0']],
+        [-> { a.push(true) if a.size == n + 1 }, [1, *tail, true]],
+      ].each do |c, expect|
+        [0, 2].each do |indent|
+          a      = [obj, *tail]
+          change = c
+          json   = Oj.dump(a, mode: :compat, indent: indent)
+          assert_equal(expect, Oj.load(json, mode: :strict), "#{n} elements, indent #{indent}")
+        end
+      end
+    end
+  end
+
   def test_array_class_not_an_array
     obj = Oj.load('[1,"x",[2.5,null],true,{"a":false}]', mode: :compat, array_class: ArrayWrapper)
     assert_instance_of(ArrayWrapper, obj)

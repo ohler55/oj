@@ -236,6 +236,38 @@ class StrictJuice < Minitest::Test
     dump_and_load([1, [2, [3, [4, [5, [6, [7, [8, [9, [10, [11, [12, [13, [14, [15, [16, [17, [18, [19, [20]]]]]]]]]]]]]]]]]]]], false)
   end
 
+  # The to_s of a BigDecimal element can change the array that is being dumped.
+  # The dump has to follow the array as it is now and still write valid JSON.
+  def test_array_changed_during_dump
+    a      = nil
+    change = nil
+    obj    = BigDecimal('1.5')
+    BigDecimal.alias_method(:oj_test_to_s, :to_s)
+    BigDecimal.define_method(:to_s) do |*args|
+      change.call
+      oj_test_to_s(*args)
+    end
+    [2, 2000].each do |n|
+      tail = Array.new(n) { |i| "s#{i}" }
+      [
+        [-> { a.clear }, [1.5]],
+        [-> { a.pop(n - 1) }, [1.5, 's0']],
+        [-> { a.push(true) if a.size == n + 1 }, [1.5, *tail, true]],
+      ].each do |c, expect|
+        [0, 2].each do |indent|
+          a      = [obj, *tail]
+          change = c
+          json   = Oj.dump(a, mode: :strict, indent: indent)
+          assert_equal(expect, Oj.load(json, mode: :strict), "#{n} elements, indent #{indent}")
+        end
+      end
+    end
+  ensure
+    BigDecimal.remove_method(:to_s)
+    BigDecimal.alias_method(:to_s, :oj_test_to_s)
+    BigDecimal.remove_method(:oj_test_to_s)
+  end
+
   def test_deep_nest
     begin
       n = 10_000
