@@ -593,7 +593,8 @@ class DocTest < Minitest::Test
   def test_open_file_directory_no_leak
     skip 'needs /proc/self/fd' unless File.directory?('/proc/self/fd')
 
-    Dir.mktmpdir do |dir|
+    Dir.mktmpdir do |tmp|
+      dir = File.realpath(tmp)
       dir_fds = lambda do
         Dir.children('/proc/self/fd').count do |fd|
           File.readlink("/proc/self/fd/#{fd}") == dir

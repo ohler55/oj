@@ -1271,8 +1271,7 @@ static VALUE doc_file_close(VALUE x) {
  *   doc.size()  #=> 4
  *   doc.close()
  *
- * A directory is rejected with an IOError. Every other file type is read as
- * it was before.
+ * A directory is rejected with an IOError.
  */
 static VALUE doc_open_file(VALUE clas, VALUE filename) {
     struct _fileRead fr;
