@@ -716,6 +716,88 @@ class UsualTest < Minitest::Test
     end
   end
 
+  # The class cache used to be built to define missing classes no matter what
+  # missing_class was. Only setting missing_class after class_cache fixed that,
+  # so the result depended on the order of the options.
+  def test_class_cache_missing_class_option_order
+    n = 0
+    [nil, :ignore, :raise, :auto].each do |missing_class|
+      opts = { create_id: '^', class_cache: true }
+      opts[:missing_class] = missing_class unless missing_class.nil?
+      opts.keys.permutation.each do |order|
+        by_new = Oj::Parser.new(:usual, order.to_h { |k| [k, opts[k]] })
+        by_set = Oj::Parser.new(:usual)
+        order.each { |k| by_set.send("#{k}=", opts[k]) }
+        [by_new, by_set].each do |p|
+          n += 1
+          ["UsualOrder#{n}", "UsualOrder#{n}Mod::Inner"].each do |name|
+            json = %({"^":"#{name}","a":1})
+            2.times do
+              case missing_class
+              when :auto
+                assert_equal(name, p.parse(json).class.name, order.inspect)
+                assert(Object.const_defined?(name), order.inspect)
+              when :raise
+                assert_raises(LoadError, order.inspect) { p.parse(json) }
+                refute(Object.const_defined?(name), order.inspect)
+              else
+                assert_equal({ '^' => name, 'a' => 1 }, p.parse(json), order.inspect)
+                refute(Object.const_defined?(name), order.inspect)
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  def test_class_cache_set_again
+    [:ignore, :raise].each do |missing_class|
+      name = "UsualAgain#{missing_class}"
+      json = %({"^":"#{name}","a":1})
+      p = Oj::Parser.new(:usual, create_id: '^', missing_class: missing_class)
+      [true, false, true].each do |class_cache|
+        p.class_cache = class_cache
+        if :raise == missing_class
+          assert_raises(LoadError) { p.parse(json) }
+        else
+          assert_equal(Hash, p.parse(json).class)
+        end
+        refute(Object.const_defined?(name))
+      end
+    end
+  end
+
+  # A name that was looked up and not found stays in the class cache. It must
+  # not hide the change when missing_class is set to something else later.
+  def test_class_cache_missing_class_set_again
+    [false, true].each do |class_cache|
+      name = "UsualChange#{class_cache}"
+      json = %({"^":"#{name}","a":1})
+      p = Oj::Parser.new(:usual, create_id: '^', class_cache: class_cache)
+
+      assert_equal(Hash, p.parse(json).class)
+      p.missing_class = :raise
+      assert_raises(LoadError) { p.parse(json) }
+      p.missing_class = :ignore
+      assert_equal(Hash, p.parse(json).class)
+      refute(Object.const_defined?(name))
+
+      p.missing_class = :auto
+      assert_equal(name, p.parse(json).class.name)
+      assert(Object.const_defined?(name))
+
+      # The class exists now so it is found whatever missing_class is, and
+      # other names are still not defined.
+      [:ignore, :raise].each do |missing_class|
+        p.missing_class = missing_class
+        assert_equal(name, p.parse(json).class.name)
+      end
+      assert_raises(LoadError) { p.parse(%({"^":"#{name}Other","a":1})) }
+      refute(Object.const_defined?("#{name}Other"))
+    end
+  end
+
   def test_default_parser
     doc = Oj::Parser.usual.parse('{"a":true,"b":null}')
     assert_equal({'a'=>true, 'b'=>nil}, doc)

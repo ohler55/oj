@@ -812,7 +812,11 @@ static VALUE opt_class_cache_set(ojParser p, VALUE value) {
 
     if (Qtrue == value) {
         if (NULL == d->class_cache) {
-            d->class_cache = cache_create(0, form_class_auto, true, false);
+            if (MISS_AUTO == d->miss_class) {
+                d->class_cache = cache_create(0, form_class_auto, true, false);
+            } else {
+                d->class_cache = cache_create(0, form_class, true, false);
+            }
         }
     } else if (NULL != d->class_cache) {
         cache_free(d->class_cache);
@@ -1017,10 +1021,12 @@ static VALUE opt_missing_class_set(ojParser p, VALUE value) {
         break;
     }
     if (0 == strcmp("auto", mode)) {
-        d->miss_class = MISS_AUTO;
-        if (NULL != d->class_cache) {
-            cache_set_form(d->class_cache, form_class_auto);
+        if (MISS_AUTO != d->miss_class && NULL != d->class_cache) {
+            // Names cached as missing would never be defined so start over.
+            cache_free(d->class_cache);
+            d->class_cache = cache_create(0, form_class_auto, true, false);
         }
+        d->miss_class = MISS_AUTO;
     } else if (0 == strcmp("ignore", mode)) {
         d->miss_class = MISS_IGNORE;
         if (NULL != d->class_cache) {
