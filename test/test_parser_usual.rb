@@ -350,6 +350,19 @@ class UsualTest < Minitest::Test
     assert_equal(Float, doc.class)
   end
 
+  # With decimal: :bigdecimal a short number used to be rounded to a Float and
+  # then to 6 digits before the BigDecimal was made.
+  def test_decimal_bigdecimal_precision
+    p = Oj::Parser.new(:usual, decimal: :bigdecimal)
+    %w[1234567.89 -1234567.89 1.23456789012 0.000001234567 19.99 12.5E-3 1e5 1.5e400 1.5e-400 -0.0].each do |s|
+      [p.parse(s), p.parse("[#{s}]")[0], p.parse(%|{"a":#{s}}|)['a']].each do |doc|
+        assert_equal(BigDecimal, doc.class, s)
+        assert_equal(BigDecimal(s), doc, s)
+        assert_equal(BigDecimal(s).sign, doc.sign, s)
+      end
+    end
+  end
+
   def test_multi_parse
     p = Oj::Parser.new(:usual)
     out = []
