@@ -383,6 +383,7 @@ static VALUE columns_array(VALUE rcols, int *ccnt) {
     volatile VALUE v;
     long           i;
 
+    Check_Type(rcols, T_ARRAY);
     // to_s can change rcols so the length is checked on each pass.
     for (i = 0; i < RARRAY_LEN(rcols); i++) {
         v = RARRAY_AREF(rcols, i);
@@ -402,6 +403,7 @@ static void dump_row(VALUE row, VALUE cols, int ccnt, int depth, Out out) {
     int            d2 = depth + 1;
     int            i;
 
+    Check_Type(row, T_ARRAY);
     assure_size(out, 2);
     *out->cur++ = '{';
     size        = indent_len(out, d2, out->opts->dump_opts.array_size) + 3;
@@ -425,7 +427,10 @@ static void dump_row(VALUE row, VALUE cols, int ccnt, int depth, Out out) {
         key = RARRAY_AREF(cols, i);
         oj_dump_cstr(RSTRING_PTR(key), RSTRING_LEN(key), 0, 0, out);
         *out->cur++ = ':';
-        dump_rails_val(RARRAY_AREF(row, i), depth, out, true);
+        // A row can be shorter than the column list, and dumping a value can
+        // shrink the row, so the length is checked on each pass. A missing
+        // value is nil as it is with ActiveRecord.
+        dump_rails_val(i < RARRAY_LEN(row) ? RARRAY_AREF(row, i) : Qnil, depth, out, true);
         if (i < ccnt - 1) {
             *out->cur++ = ',';
         }
@@ -458,8 +463,7 @@ static void dump_activerecord_result(VALUE obj, int depth, Out out, bool as_ok) 
     int            ccnt       = 0;
     int            saved_argc = out->argc;
     VALUE         *saved_argv = out->argv;
-    size_t         i;
-    size_t         rcnt;
+    long           i;
     size_t         size;
     int            d2 = depth + 1;
 
@@ -470,13 +474,17 @@ static void dump_activerecord_result(VALUE obj, int depth, Out out, bool as_ok) 
     out->argc = 0;
     cols      = columns_array(rb_ivar_get(obj, columns_id), &ccnt);
     rows      = rb_ivar_get(obj, rows_id);
-    rcnt      = RARRAY_LEN(rows);
+    Check_Type(rows, T_ARRAY);
     assure_size(out, 2);
     *out->cur++ = '[';
     size        = indent_len(out, d2, out->opts->dump_opts.array_size) + 1;
     assure_size(out, 2);
-    for (i = 0; i < rcnt; i++) {
+    // Dumping a row can change rows so the length is checked on each pass.
+    for (i = 0; i < RARRAY_LEN(rows); i++) {
         assure_size(out, size);
+        if (0 < i) {
+            *out->cur++ = ',';
+        }
         if (out->opts->dump_opts.use) {
             if (0 < out->opts->dump_opts.array_size) {
                 APPEND_CHARS(out->cur, out->opts->dump_opts.array_nl, out->opts->dump_opts.array_size);
@@ -491,9 +499,6 @@ static void dump_activerecord_result(VALUE obj, int depth, Out out, bool as_ok) 
             fill_indent(out, d2);
         }
         dump_row(RARRAY_AREF(rows, i), cols, ccnt, d2, out);
-        if (i < rcnt - 1) {
-            *out->cur++ = ',';
-        }
     }
     size = indent_len(out, depth, out->opts->dump_opts.array_size) + 1;
     assure_size(out, size);

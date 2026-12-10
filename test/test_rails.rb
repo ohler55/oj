@@ -664,6 +664,101 @@ class RailsJuice < Minitest::Test
                  '{"id_col":3,"name_col":"c","amount_col":30}]', out)
   end
 
+  # A stand-in for ActiveRecord::Result, which Oj finds by name and reads
+  # through @columns and @rows.
+  AR_RESULT_STUB = <<~RUBY
+    require 'oj'
+    module ActiveRecord
+      class Result
+        def initialize(columns, rows)
+          @columns = columns
+          @rows = rows
+        end
+      end
+    end
+    Oj::Rails.optimize(ActiveRecord::Result)
+  RUBY
+
+  def run_with_activerecord_result(code)
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', AR_RESULT_STUB + code)
+  end
+
+  def test_activerecord_result_short_rows
+    out, err, status = run_with_activerecord_result(<<~RUBY)
+      # Leaves used slots behind for the short rows to land on.
+      junk = Array.new(2000) { |i| ['secret-' + i.to_s, i * 1.5, :sym] }
+      junk = nil
+      GC.start
+      wide = ('a'..'t').to_a
+      puts Oj::Rails.encode(ActiveRecord::Result.new(wide, [[1], []]))
+      rows = Array.new(40) { |i| [i] }
+      puts Oj::Rails.encode(ActiveRecord::Result.new(%w[a b c], rows))
+      print Oj::Rails.encode(ActiveRecord::Result.new(%w[a b], [[1], [1, 2], [1, 2, 3]]))
+    RUBY
+
+    assert_predicate(status, :success?, err)
+    lines = out.split("\n")
+    wide = ('b'..'t').map { |c| %|"#{c}":null| }.join(',')
+
+    assert_equal(%|[{"a":1,#{wide}},{"a":null,#{wide}}]|, lines[0])
+    assert_equal('[' + Array.new(40) { |i| %|{"a":#{i},"b":null,"c":null}| }.join(',') + ']', lines[1])
+    assert_equal('[{"a":1,"b":null},{"a":1,"b":2},{"a":1,"b":2}]', lines[2])
+  end
+
+  def test_activerecord_result_not_arrays
+    out, err, status = run_with_activerecord_result(<<~RUBY)
+      [
+        [%w[a b], [5, nil]],
+        [%w[a b], [[1, 2], 'x']],
+        [%w[a b], nil],
+        [%w[a b], 7],
+        [%w[a b], {0 => [1, 2]}],
+        [nil, [[1, 2]]],
+        ['ab', [[1, 2]]],
+      ].each do |columns, rows|
+        begin
+          puts Oj::Rails.encode(ActiveRecord::Result.new(columns, rows))
+        rescue TypeError => e
+          puts e.class
+        end
+      end
+    RUBY
+
+    assert_predicate(status, :success?, err)
+    assert_equal(['TypeError'] * 7, out.split("\n"))
+  end
+
+  def test_activerecord_result_changed_by_as_json
+    out, err, status = run_with_activerecord_result(<<~RUBY)
+      class Clearer
+        def initialize(array)
+          @array = array
+        end
+
+        def as_json(*)
+          @array.clear
+          GC.start
+          'cleared'
+        end
+      end
+      rows = Array.new(2000) { |i| [i, i] }
+      rows[0][1] = Clearer.new(rows)
+      puts Oj::Rails.encode(ActiveRecord::Result.new(%w[a b], rows))
+      row = Array.new(2000) { |i| i }
+      row[0] = Clearer.new(row)
+      columns = Array.new(2000) { |i| 'c' + i.to_s }
+      print Oj::Rails.encode(ActiveRecord::Result.new(columns, [row]))
+    RUBY
+
+    assert_predicate(status, :success?, err)
+    lines = out.split("\n")
+
+    assert_equal('[{"a":0,"b":"cleared"}]', lines[0])
+    assert_equal('[{"c0":"cleared",' + Array.new(1999) { |i| %|"c#{i + 1}":null| }.join(',') + '}]', lines[1])
+  end
+
   def test_encoder_without_options_survives_gc_during_new
     lib = File.expand_path('../lib', __dir__)
     ext = File.expand_path('../ext', __dir__)
