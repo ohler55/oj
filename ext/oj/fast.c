@@ -1202,18 +1202,9 @@ struct _fileRead {
 static VALUE doc_file_body(VALUE x) {
     struct _fileRead *fr = (struct _fileRead *)x;
 
-    fseek(fr->f, 0, SEEK_END);
-    fr->len = ftell(fr->f);
-    if ((size_t)-1 == fr->len) {
-        rb_raise(rb_const_get_at(Oj, rb_intern("LoadError")), "Failed to get the size of %s.", fr->path);
-    }
 #if !IS_WINDOWS
-    // A directory has no file size. ftell() returns LONG_MAX for one, which
-    // would be used for an enormous allocation, so a directory is rejected
-    // before the length is used. Every other file type keeps the behavior it
-    // had before: ftell() returns -1 for a FIFO, which the size check above
-    // catches, and 0 for /dev/null and /dev/zero, which read as an empty
-    // document.
+    // Seeking to the end of a directory reports a different size on each file
+    // system, so a directory is rejected before the size is read.
     struct stat info;
 
     if (0 != fstat(fileno(fr->f), &info)) {
@@ -1223,6 +1214,11 @@ static VALUE doc_file_body(VALUE x) {
         rb_raise(rb_eIOError, "%s is a directory.", fr->path);
     }
 #endif
+    fseek(fr->f, 0, SEEK_END);
+    fr->len = ftell(fr->f);
+    if ((size_t)-1 == fr->len) {
+        rb_raise(rb_const_get_at(Oj, rb_intern("LoadError")), "Failed to get the size of %s.", fr->path);
+    }
     fr->json = OJ_R_ALLOC_N(char, fr->len + 1);
 
     fseek(fr->f, 0, SEEK_SET);
