@@ -1436,6 +1436,19 @@ class ObjectJuice < Minitest::Test
     assert_equal(a, a2)
   end
 
+  # An ID too big for an integer must not wrap around to a valid ID. 2**64 + 1
+  # used to be taken as 1.
+  def test_circular_id_overflow
+    [
+      ['[{"^i":1,"a":7},"^r18446744073709551617"]', [{ 'a' => 7 }, nil]],
+      ['[["^i1",7],"^r18446744073709551617"]', [[7], nil]],
+      ['[{"^i":18446744073709551617,"a":7},"^r1"]', [{ 'a' => 7 }, nil]],
+    ].each do |json, expect|
+      assert_equal(expect, Oj.load(json, mode: :object, circular: true), json)
+      assert_equal(expect, Oj.load(StringIO.new(json), mode: :object, circular: true), json)
+    end
+  end
+
   def test_circular_hash2
     h = { 'a' => 7 }
     h['b'] = h

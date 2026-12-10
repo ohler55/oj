@@ -738,7 +738,11 @@ static void read_num(ParseInfo pi) {
             if (RB_LIKELY(0 != ni.i)) {
                 dec_cnt++;
             }
-            ni.i = ni.i * 10 + d;
+            // Digits that do not fit are left out. The number is big by then
+            // and is read from the string.
+            if (RB_LIKELY(ni.i < INT64_MAX / 10)) {
+                ni.i = ni.i * 10 + d;
+            }
         }
         // RFC 8259 requires at least one digit and no leading zeros in the
         // integer part. Only strict and compat mode enforce that.
@@ -770,7 +774,7 @@ static void read_num(ParseInfo pi) {
                     return;
                 }
             }
-            for (; '0' <= *pi->cur && *pi->cur <= '9'; pi->cur++) {
+            for (; '0' <= *pi->cur && *pi->cur <= '9' && ni.div <= INT64_MAX / 10; pi->cur++) {
                 int d = (*pi->cur - '0');
 
                 if (RB_LIKELY(0 != ni.num || 0 != ni.i)) {
@@ -779,6 +783,23 @@ static void read_num(ParseInfo pi) {
                 ni.num = ni.num * 10 + d;
                 ni.div *= 10;
                 ni.di++;
+            }
+            if ('0' <= *pi->cur && *pi->cur <= '9') {
+                // ni.num and ni.div are full. The digits left are only counted.
+                bool sig = (0 != ni.num || 0 != ni.i);
+
+                for (; '0' <= *pi->cur && *pi->cur <= '9'; pi->cur++) {
+                    if (sig) {
+                        dec_cnt++;
+                    } else if ('0' != *pi->cur) {
+                        sig = true;
+                    }
+                }
+                // The fast conversion uses ni.num and ni.div so it can not be
+                // used. Convert from the string instead.
+                if (FastDec == ni.bigdec_load) {
+                    ni.big = true;
+                }
             }
         }
         if (INT64_MAX <= ni.div || DEC_MAX < dec_cnt) {
@@ -804,9 +825,12 @@ static void read_num(ParseInfo pi) {
                 return;
             }
             for (; '0' <= *pi->cur && *pi->cur <= '9'; pi->cur++) {
-                ni.exp = ni.exp * 10 + (*pi->cur - '0');
-                if (EXP_MAX <= ni.exp) {
-                    ni.big = true;
+                // Once the exponent is too big the digits left are skipped.
+                if (ni.exp < EXP_MAX) {
+                    ni.exp = ni.exp * 10 + (*pi->cur - '0');
+                    if (EXP_MAX <= ni.exp) {
+                        ni.big = true;
+                    }
                 }
             }
             if (eneg) {

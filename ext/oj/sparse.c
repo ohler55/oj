@@ -496,25 +496,36 @@ static void read_num(ParseInfo pi) {
                     return;
                 }
             }
-            for (; '0' <= c && c <= '9'; c = reader_get(&pi->rd)) {
+            for (; '0' <= c && c <= '9' && ni.div <= INT64_MAX / 10; c = reader_get(&pi->rd)) {
                 int d = (c - '0');
 
                 if (0 < ni.num || 0 < ni.i) {
                     dec_cnt++;
                 }
-                if (INT64_MAX <= ni.div) {
-                    if (!ni.no_big) {
-                        ni.big = true;
+                ni.num = ni.num * 10 + d;
+                ni.div *= 10;
+                ni.di++;
+            }
+            if ('0' <= c && c <= '9') {
+                // ni.num and ni.div are full. The digits left are only counted.
+                bool sig = (0 < ni.num || 0 < ni.i);
+
+                for (; '0' <= c && c <= '9'; c = reader_get(&pi->rd)) {
+                    if (sig) {
+                        dec_cnt++;
+                    } else if ('0' != c) {
+                        sig = true;
                     }
-                } else {
-                    ni.num = ni.num * 10 + d;
-                    ni.div *= 10;
-                    ni.di++;
-                    if (INT64_MAX <= ni.div || DEC_MAX < dec_cnt) {
-                        if (!ni.no_big) {
-                            ni.big = true;
-                        }
-                    }
+                }
+                // The fast conversion uses ni.num and ni.div so it can not be
+                // used. Convert from the string instead.
+                if (FastDec == ni.bigdec_load) {
+                    ni.big = true;
+                }
+            }
+            if (DEC_MAX < dec_cnt) {
+                if (!ni.no_big) {
+                    ni.big = true;
                 }
             }
         }
@@ -535,9 +546,12 @@ static void read_num(ParseInfo pi) {
                 return;
             }
             for (; '0' <= c && c <= '9'; c = reader_get(&pi->rd)) {
-                ni.exp = ni.exp * 10 + (c - '0');
-                if (EXP_MAX <= ni.exp) {
-                    ni.big = 1;
+                // Once the exponent is too big the digits left are skipped.
+                if (ni.exp < EXP_MAX) {
+                    ni.exp = ni.exp * 10 + (c - '0');
+                    if (EXP_MAX <= ni.exp) {
+                        ni.big = 1;
+                    }
                 }
             }
             if (eneg) {
