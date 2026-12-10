@@ -7,6 +7,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if !IS_WINDOWS
+#include <sys/stat.h>
+#endif
 
 #include "dump.h"
 #include "encode.h"
@@ -1187,6 +1190,64 @@ static VALUE doc_open(VALUE clas, VALUE str) {
     return obj;
 }
 
+struct _fileRead {
+    FILE       *f;
+    char       *json;
+    size_t      len;
+    const char *path;
+};
+
+// Reads the file into a buffer. The file is closed by doc_file_close() even
+// if this function raises so that no file descriptor is leaked.
+static VALUE doc_file_body(VALUE x) {
+    struct _fileRead *fr = (struct _fileRead *)x;
+
+#if !IS_WINDOWS
+    // Seeking to the end of a directory reports a different size on each file
+    // system, so a directory is rejected before the size is read.
+    struct stat info;
+
+    if (0 != fstat(fileno(fr->f), &info)) {
+        rb_raise(rb_eIOError, "Failed to stat %s. [%d:%s]", fr->path, errno, strerror(errno));
+    }
+    if (S_ISDIR(info.st_mode)) {
+        rb_raise(rb_eIOError, "%s is a directory.", fr->path);
+    }
+#endif
+    fseek(fr->f, 0, SEEK_END);
+    fr->len = ftell(fr->f);
+    if ((size_t)-1 == fr->len) {
+        rb_raise(rb_const_get_at(Oj, rb_intern("LoadError")), "Failed to get the size of %s.", fr->path);
+    }
+    fr->json = OJ_R_ALLOC_N(char, fr->len + 1);
+
+    fseek(fr->f, 0, SEEK_SET);
+    if (fr->len != fread(fr->json, 1, fr->len, fr->f)) {
+        OJ_R_FREE(fr->json);
+        fr->json = NULL;
+        rb_raise(rb_const_get_at(Oj, rb_intern("LoadError")),
+                 "Failed to read %lu bytes from %s.",
+                 (unsigned long)fr->len,
+                 fr->path);
+    }
+    fr->json[fr->len] = '\0';
+
+    return Qnil;
+}
+
+// Closes the file even if the read fails or the allocation raises so that no
+// file descriptor is leaked.
+static VALUE doc_file_close(VALUE x) {
+    struct _fileRead *fr = (struct _fileRead *)x;
+
+    if (NULL != fr->f) {
+        fclose(fr->f);
+        fr->f = NULL;
+    }
+
+    return Qnil;
+}
+
 /* @overload open_file(filename) { |doc| ... } => Object
  *
  * Parses a JSON document from a file and then yields to the provided block if
@@ -1205,42 +1266,26 @@ static VALUE doc_open(VALUE clas, VALUE str) {
  *   doc = Oj::Doc.open_file(filename)
  *   doc.size()  #=> 4
  *   doc.close()
+ *
+ * A directory is rejected with an IOError.
  */
 static VALUE doc_open_file(VALUE clas, VALUE filename) {
-    char          *path;
-    char          *json;
-    FILE          *f;
-    size_t         len;
-    volatile VALUE obj;
-    int            given = rb_block_given_p();
+    struct _fileRead fr;
+    volatile VALUE   obj;
+    int              given = rb_block_given_p();
 
-    path = StringValueCStr(filename);
+    fr.path = StringValueCStr(filename);
     // Open in binary mode. On Windows a text mode read translates CRLF into LF
     // so fewer bytes are read than the file size reported by ftell().
-    if (0 == (f = fopen(path, "rb"))) {
+    if (0 == (fr.f = fopen(fr.path, "rb"))) {
         rb_raise(rb_eIOError, "%s", strerror(errno));
     }
-    fseek(f, 0, SEEK_END);
-    len = ftell(f);
-    if ((size_t)-1 == len) {
-        fclose(f);
-        rb_raise(rb_const_get_at(Oj, rb_intern("LoadError")), "Failed to get the size of %s.", path);
-    }
-    json = OJ_R_ALLOC_N(char, len + 1);
-
-    fseek(f, 0, SEEK_SET);
-    if (len != fread(json, 1, len, f)) {
-        fclose(f);
-        OJ_R_FREE(json);
-        rb_raise(rb_const_get_at(Oj, rb_intern("LoadError")),
-                 "Failed to read %lu bytes from %s.",
-                 (unsigned long)len,
-                 path);
-    }
-    fclose(f);
-    json[len] = '\0';
-    obj       = parse_json(clas, json, given);
+    fr.json = NULL;
+    fr.len  = 0;
+    rb_ensure(doc_file_body, (VALUE)&fr, doc_file_close, (VALUE)&fr);
+    obj = parse_json(clas, fr.json, given);
     // json is owned by the doc and freed by doc_free(); do not free it here.
+    RB_GC_GUARD(filename);
     return obj;
 }
 

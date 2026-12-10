@@ -579,6 +579,47 @@ class DocTest < Minitest::Test
     end
   end
 
+  # A directory can be opened but not read as a document. The size of a
+  # directory is not a file size so reading it must fail with a sane error
+  # instead of attempting an enormous allocation.
+  def test_open_file_directory
+    Dir.mktmpdir do |dir|
+      assert_raises(IOError) { Oj::Doc.open_file(dir) }
+    end
+  end
+
+  # Failing to open a directory must not leak the file descriptor of the
+  # failed open.
+  def test_open_file_directory_no_leak
+    skip 'needs /proc/self/fd' unless File.directory?('/proc/self/fd')
+
+    Dir.mktmpdir do |tmp|
+      dir = File.realpath(tmp)
+      dir_fds = lambda do
+        Dir.children('/proc/self/fd').count do |fd|
+          File.readlink("/proc/self/fd/#{fd}") == dir
+        rescue SystemCallError
+          false
+        end
+      end
+      fds = dir_fds.call
+      10.times { assert_raises(IOError) { Oj::Doc.open_file(dir) } }
+      assert_equal(fds, dir_fds.call)
+    end
+  end
+
+  # /dev/null is not a directory and must keep the behavior it had before
+  # the directory fix: it is read as an empty document. On the base commit
+  # (22aabad) it returned a document with a size of 1, the same as an empty
+  # regular file.
+  def test_open_file_dev_null
+    skip 'needs /dev/null' unless File.exist?('/dev/null')
+
+    doc = Oj::Doc.open_file('/dev/null')
+    assert_equal(1, doc.size)
+    doc.close
+  end
+
   def test_path_with_nul
     Dir.mktmpdir do |dir|
       path = File.join(dir, 'nul.json')
