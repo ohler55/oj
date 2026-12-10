@@ -1049,7 +1049,9 @@ void oj_dump_raw_json(VALUE obj, int depth, Out out) {
         sw  = oj_str_writer_unwrap(obj);
         len = sw->out.cur - sw->out.buf;
 
-        if (0 < len) {
+        // The writer only ends with a newline after the last pop, and not
+        // even then with a negative indent.
+        if (0 < len && '\n' == sw->out.buf[len - 1]) {
             len--;
         }
         assure_size(out, len + 10);

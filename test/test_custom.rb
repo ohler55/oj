@@ -568,6 +568,35 @@ class CustomJuice < Minitest::Test
     assert_equal(%|[]|, json)
   end
 
+  # Only the newline added by the last pop is left out. Every other byte
+  # of the writer is kept.
+  def test_raw_json_stringwriter_last_byte
+    builds = [
+      lambda { |w| w.push_value(12_345) },
+      lambda { |w| w.push_array; w.push_value(1); w.pop },
+      lambda { |w| w.push_object; w.push_value(1, 'a'); w.pop },
+      lambda { |w| w.push_object; w.push_value('v', 'k') },
+      lambda { |w| w.push_array; w.push_value(1) },
+      lambda { |w| w.push_array; w.pop; w.reset },
+      lambda { |w| w.push_array; w.pop; w.reset; w.push_value(77) },
+      lambda { |_w| },
+    ]
+    [:custom, :compat, :rails].each do |mode|
+      [-1, 0, 2].each do |indent|
+        builds.each_with_index do |build, i|
+          w = Oj::StringWriter.new(mode: :custom, indent: indent)
+          build.call(w)
+          msg = "#{mode} indent #{indent} build #{i}"
+          assert_equal("[#{w.to_s.chomp}]", Oj.dump([w], mode: mode, use_raw_json: true), msg)
+          assert_equal(w.to_s.chomp, Oj.dump(w, mode: mode, use_raw_json: true), msg)
+        end
+      end
+    end
+    w = Oj::StringWriter.new(mode: :custom)
+    w.push_value(12_345)
+    assert_equal('{"w":12345}', Oj.dump({ 'w' => w }, mode: :custom, use_raw_json: true))
+  end
+
   def test_empty_output_with_indent
     raw = Object.new
     raw.define_singleton_method(:raw_json) { |*| '' }
