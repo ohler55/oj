@@ -806,8 +806,6 @@ static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
 
             return;
         }
-        *out->cur++ = '{';
-        fill_indent(out, d2);
         size = d3 * out->indent + 2;
         ma   = rb_struct_s_members(clas);
 
@@ -822,6 +820,14 @@ static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
         // class in interpreted Ruby so length() may not be defined.
         cnt = FIX2INT(rb_funcall2(obj, oj_length_id, 0, 0));
 #endif
+        if (0 == cnt) {
+            // With no members there is no trailing comma to take off below.
+            APPEND_CHARS(out->cur, "{}", 2);
+            *out->cur = '\0';
+            return;
+        }
+        *out->cur++ = '{';
+        fill_indent(out, d2);
         for (i = 0; i < cnt; i++) {
 #ifdef RSTRUCT_LEN
             v = RSTRUCT_GET(obj, i);

@@ -971,6 +971,17 @@ class CustomJuice < Minitest::Test
     assert_nil(loaded.backtrace_locations)
   end
 
+  def test_struct_without_members
+    skip 'Struct.new with no members requires Ruby 3.3' if Gem::Version.new(RUBY_VERSION) < Gem::Version.new('3.3.0')
+
+    empty = Struct.new.new
+    assert_equal('{}', Oj.dump(empty, :mode => :custom))
+    assert_equal("{}\n", Oj.dump(empty, :mode => :custom, :indent => 2))
+    assert_equal('{}', Oj.dump(empty, :mode => :custom, :create_additions => true, :create_id => '^o'))
+    assert_equal('[{},1]', Oj.dump([empty, 1], :mode => :custom))
+    assert_equal('{"a":{},"b":1}', Oj.dump({ 'a' => empty, 'b' => 1 }, :mode => :custom))
+  end
+
   def test_ivars_named_like_exception_internals
     obj = Object.new
     obj.instance_variable_set(:@bt, 1)
