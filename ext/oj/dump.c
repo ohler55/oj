@@ -608,6 +608,53 @@ static const char *check_unicode(const char *str, const char *end, const char *o
     return str;
 }
 
+static void circ_keep_mark(void *ptr) {
+    if (NULL != ptr) {
+        oj_cache8_mark((Cache8)ptr);
+    }
+}
+
+static void circ_keep_free(void *ptr) {
+    if (NULL != ptr) {
+        oj_cache8_delete((Cache8)ptr);
+    }
+}
+
+static const rb_data_type_t circ_keep_type = {
+    "Oj/circ_keep",
+    {
+        circ_keep_mark,
+        circ_keep_free,
+        NULL,
+    },
+    0,
+    0,
+};
+
+// The circular cache is keyed on the addresses of the objects dumped so far.
+// Some of those, such as the result of an as_json call, are referenced by
+// nothing else once written. The cache is owned by a keep object that marks
+// its keys so the GC can neither free an object and reuse its address nor
+// move it while the dump is running. The keep object must be reachable for as
+// long as the cache is used, either from the C stack when out is on the stack
+// or by being marked by the owner of out.
+void oj_circ_cache_new(Out out) {
+    out->circ_keep = TypedData_Wrap_Struct(0, &circ_keep_type, NULL);
+    oj_cache8_new(&out->circ_cache);
+    RTYPEDDATA_DATA(out->circ_keep) = out->circ_cache;
+}
+
+// Must not be called from a free function as the keep object may have been
+// freed already. The keep object frees the cache when it is collected.
+void oj_circ_cache_delete(Out out) {
+    if (NULL != out->circ_cache) {
+        RTYPEDDATA_DATA(out->circ_keep) = NULL;
+        oj_cache8_delete(out->circ_cache);
+        out->circ_cache = NULL;
+    }
+    out->circ_keep = Qnil;
+}
+
 // Returns 0 if not using circular references, -1 if no further writing is
 // needed (duplicate), and a positive value if the object was added to the
 // cache.
@@ -617,7 +664,7 @@ long oj_check_circular(VALUE obj, Out out) {
 
     if (Yes == out->opts->circular) {
         if (NULL == out->circ_cache) {
-            oj_cache8_new(&out->circ_cache);
+            oj_circ_cache_new(out);
         }
         if (0 == (id = oj_cache8_get(out->circ_cache, obj, &slot))) {
             out->circ_cnt++;
@@ -842,7 +889,7 @@ void oj_dump_obj_to_json_using_params(VALUE obj, Options copts, Out out, int arg
     out->argv     = argv;
     out->ropts    = NULL;
     if (Yes == copts->circular) {
-        oj_cache8_new(&out->circ_cache);
+        oj_circ_cache_new(out);
     }
     switch (copts->mode) {
     case StrictMode: oj_dump_strict_val(obj, 0, out); break;
@@ -863,8 +910,7 @@ void oj_dump_obj_to_json_using_params(VALUE obj, Options copts, Out out, int arg
     }
     *out->cur = '\0';
     if (Yes == copts->circular) {
-        oj_cache8_delete(out->circ_cache);
-        out->circ_cache = NULL;
+        oj_circ_cache_delete(out);
     }
 }
 
@@ -1558,16 +1604,14 @@ void oj_out_init(Out out) {
     out->circ_cache     = NULL;
     out->to_json_class  = Qundef;
     out->to_json_state  = Qundef;
+    out->circ_keep      = Qnil;
 }
 
 void oj_out_free(Out out) {
     if (out->allocated) {
         OJ_R_FREE(out->buf);  // TBD
     }
-    if (NULL != out->circ_cache) {
-        oj_cache8_delete(out->circ_cache);
-        out->circ_cache = NULL;
-    }
+    oj_circ_cache_delete(out);
 }
 
 void oj_grow_out(Out out, size_t len) {

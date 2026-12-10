@@ -136,6 +136,18 @@ class CustomJuice < Minitest::Test
     end
   end
 
+  # as_json and to_hash return a new Hash on each call.
+  class Temp
+    def initialize(n)
+      @n = n
+    end
+
+    def as_json(*)
+      {'n' => @n, 'tags' => ["t#{@n}"]}
+    end
+    alias to_hash as_json
+  end
+
   class OddCompact
     def compacted
       GC.verify_compaction_references(expand_heap: true, toward: :empty)
@@ -721,6 +733,65 @@ class CustomJuice < Minitest::Test
   "b":null
 }
 |, json)
+  end
+
+  # With circular: true each Array, Hash and Object dumped is remembered by
+  # its address. Nothing else refers to the value as_json or to_hash returns
+  # once it is written. It has to be kept alive until the dump ends or the
+  # next one can get the same address and be taken for a repeat.
+  def test_circular_temporaries
+    data = Array.new(5) { |i| Temp.new(i) }
+    expect = Array.new(5) { |i| {'n' => i, 'tags' => ["t#{i}"]} }
+    [:use_as_json, :use_to_hash].each do |opt|
+      GC.stress = true
+      begin
+        json = Oj.dump(data, :mode => :custom, :circular => true, opt => true)
+      ensure
+        GC.stress = false
+      end
+      assert_equal(expect, Oj.load(json, :mode => :strict), opt)
+    end
+  end
+
+  # An object that is remembered must not be moved either or a repeat of it
+  # is no longer seen as one, and an object moved to its old address is.
+  def test_circular_after_compaction
+    unless defined?(GC.verify_compaction_references) == 'method' &&
+           Gem::Version.new(RUBY_VERSION) >= Gem::Version.new('3.2.0') &&
+           RbConfig::CONFIG['host_os'] !~ /(mingw|mswin)/
+      skip 'GC compaction is not supported here'
+    end
+
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY)
+      require 'oj'
+      class Item
+        def initialize(n)
+          @n = n
+        end
+      end
+      # Both move the items dumped so far.
+      class Compactor
+        def to_json(*)
+          GC.verify_compaction_references(expand_heap: true, toward: :empty)
+          '"compacted"'
+        end
+      end
+      class CompactError < StandardError
+        def message
+          GC.verify_compaction_references(expand_heap: true, toward: :empty)
+          'compacted'
+        end
+      end
+      items = Array.new(100) { |i| Item.new(i) }
+      json = Oj.dump(items + [Compactor.new] + items, mode: :custom, circular: true, use_to_json: true)
+      print Oj.load(json, mode: :strict).count(nil)
+      json = Oj.dump(items + [CompactError.new] + items, mode: :object, circular: true)
+      print ' ', json.scan('"^r').size
+    RUBY
+    assert_predicate(status, :success?, err)
+    assert_equal('100 100', out)
   end
 
   def test_omit_nil

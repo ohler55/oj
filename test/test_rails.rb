@@ -623,6 +623,27 @@ class RailsJuice < Minitest::Test
     end
   end
 
+  # With circular: true each Hash as_json returns has to be kept alive until
+  # the dump ends or the next one can get the same address and be written as
+  # null.
+  def test_circular_as_json_temporaries
+    data = Array.new(5) { OjRootWrappedProbe.new }
+    expect = Array.new(5) { {'vendor' => {'name' => 'v-1'}} }
+    orig = Oj.default_options
+    Oj.default_options = { circular: true }
+    GC.stress = true
+    begin
+      dumped = Oj.dump(data, mode: :rails)
+      encoded = Oj::Rails.encode(data)
+    ensure
+      GC.stress = false
+      Oj.default_options = orig
+    end
+
+    assert_equal(expect, Oj.load(dumped, mode: :strict))
+    assert_equal(expect, Oj.load(encoded, mode: :strict))
+  end
+
   def test_optimized_struct_with_a_long_member_name
     lib = File.expand_path('../lib', __dir__)
     ext = File.expand_path('../ext', __dir__)

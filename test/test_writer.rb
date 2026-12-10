@@ -58,6 +58,17 @@ class OjWriter < Minitest::Test
     end
   end
 
+  # as_json returns a new Hash on each call.
+  class Temp
+    def initialize(n)
+      @n = n
+    end
+
+    def as_json(*)
+      {'n' => @n, 'tags' => ["t#{@n}"]}
+    end
+  end
+
   def setup
     @default_options = Oj.default_options
   end
@@ -192,6 +203,28 @@ class OjWriter < Minitest::Test
 
     s = Oj::StreamWriter.new(StringIO.new, :mode => :compat, :circular => true)
     assert_raises(StandardError) { s.push_value({'x' => a, 'y' => a}) }
+  end
+
+  # With circular: true each Hash as_json returns has to be kept alive until
+  # the push ends or the next one can get the same address and be taken for a
+  # repeat.
+  def test_writer_circular_temporaries
+    data = Array.new(5) { |i| Temp.new(i) }
+    expect = Array.new(5) { |i| {'n' => i, 'tags' => ["t#{i}"]} }
+    opts = {:mode => :custom, :circular => true, :use_as_json => true, :indent => 0}
+    w = Oj::StringWriter.new(opts)
+    output = StringIO.new
+    s = Oj::StreamWriter.new(output, opts)
+    GC.stress = true
+    begin
+      w.push_value(data)
+      s.push_value(data)
+      s.flush
+    ensure
+      GC.stress = false
+    end
+    assert_equal(expect, Oj.load(w.to_s, :mode => :strict))
+    assert_equal(expect, Oj.load(output.string, :mode => :strict))
   end
 
   def test_string_writer_circular_push_while_pushing

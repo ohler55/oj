@@ -62,6 +62,7 @@ void oj_str_writer_init(StrWriter sw, int buf_size) {
 
     *sw->out.cur       = '\0';
     sw->out.circ_cache = NULL;
+    sw->out.circ_keep  = Qnil;
     sw->out.circ_cnt   = 0;
     sw->out.hash_cnt   = 0;
     sw->out.opts       = &sw->opts;
@@ -165,10 +166,7 @@ void oj_str_writer_push_value(StrWriter sw, VALUE val, const char *key) {
             *out->cur++ = ':';
         }
     }
-    if (NULL != out->circ_cache) {
-        oj_cache8_delete(out->circ_cache);
-        out->circ_cache = NULL;
-    }
+    oj_circ_cache_delete(out);
     out->circ_cnt      = 0;
     out->to_json_class = Qundef;
     switch (out->opts->mode) {
@@ -180,10 +178,7 @@ void oj_str_writer_push_value(StrWriter sw, VALUE val, const char *key) {
     case CustomMode: oj_dump_custom_val(val, sw->depth, out, true); break;
     default: oj_dump_custom_val(val, sw->depth, out, true); break;
     }
-    if (NULL != out->circ_cache) {
-        oj_cache8_delete(out->circ_cache);
-        out->circ_cache = NULL;
-    }
+    oj_circ_cache_delete(out);
 }
 
 void oj_str_writer_push_json(StrWriter sw, const char *json, const char *key) {
@@ -248,10 +243,9 @@ static void string_writer_free(void *ptr) {
     }
     sw = (StrWriter)ptr;
 
-    if (NULL != sw->out.circ_cache) {
-        oj_cache8_delete(sw->out.circ_cache);
-        sw->out.circ_cache = NULL;
-    }
+    // The circular cache is freed by its keep object, which can not be used
+    // here as it may have been collected already.
+    sw->out.circ_cache = NULL;
     oj_out_free(&sw->out);
     oj_options_release(&sw->opts);
 
@@ -265,6 +259,7 @@ static void string_writer_mark(void *ptr) {
         // The class cached by dump_class in compat mode is compared by
         // address, so it must stay alive while the writer holds it.
         rb_gc_mark(((StrWriter)ptr)->out.to_json_class);
+        rb_gc_mark(((StrWriter)ptr)->out.circ_keep);
     }
 }
 

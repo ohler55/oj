@@ -191,6 +191,7 @@ typedef struct _out {
     char     *end;
     char     *cur;
     Cache8    circ_cache;
+    VALUE     circ_keep;  // keeps the objects in circ_cache alive and in place
     slot_t    circ_cnt;
     int       indent;
     int       depth;  // used by dump_hash

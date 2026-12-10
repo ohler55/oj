@@ -27,6 +27,7 @@ struct _cache8 {
 };
 
 static void cache8_delete(Cache8 cache, int depth);
+static void cache8_mark(Cache8 cache, sid_t key, int depth);
 static void slot_print(Cache8 cache, sid_t key, unsigned int depth);
 
 void oj_cache8_new(Cache8 *cache) {
@@ -74,6 +75,27 @@ slot_t oj_cache8_get(Cache8 cache, sid_t key, slot_t **slot) {
     *slot = &(cache->buckets + (k8 & MASK))->value;
 
     return **slot;
+}
+
+// Marks every key with a value as a Ruby object. rb_gc_mark() also pins the
+// object, so a key stays the address of the object it was stored for.
+void oj_cache8_mark(Cache8 cache) {
+    cache8_mark(cache, 0, 0);
+}
+
+static void cache8_mark(Cache8 cache, sid_t key, int depth) {
+    Bucket      *b;
+    unsigned int i;
+
+    for (i = 0, b = cache->buckets; i < SLOT_CNT; i++, b++) {
+        if (DEPTH - 1 == depth) {
+            if (0 != b->value) {
+                rb_gc_mark((VALUE)((key << BITS) | i));
+            }
+        } else if (0 != b->child) {
+            cache8_mark(b->child, (key << BITS) | i, depth + 1);
+        }
+    }
 }
 
 void oj_cache8_print(Cache8 cache) {

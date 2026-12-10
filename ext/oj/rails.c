@@ -1087,7 +1087,7 @@ static VALUE encode(VALUE obj, ROptTable ropts, Options opts, int argc, VALUE *a
     out.argv     = argv;
     out.ropts    = ropts;
     if (Yes == copts.circular) {
-        oj_cache8_new(&out.circ_cache);
+        oj_circ_cache_new(&out);
     }
 
     rb_protect(protect_dump, (VALUE)&oo, &line);
@@ -1108,8 +1108,7 @@ static VALUE encode(VALUE obj, ROptTable ropts, Options opts, int argc, VALUE *a
         rstr = rb_utf8_str_new_cstr(out.buf);
     }
     if (Yes == copts.circular) {
-        oj_cache8_delete(out.circ_cache);
-        out.circ_cache = NULL;
+        oj_circ_cache_delete(&out);
     }
 
     oj_out_free(&out);
