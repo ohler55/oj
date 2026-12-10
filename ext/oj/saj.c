@@ -71,7 +71,7 @@ inline static void call_error(const char *msg, ParseInfo pi, const char *file, i
             jline++;
         }
     }
-    sprintf(buf, "%s at line %d, column %d [%s:%d]", msg, jline, col, file, line);
+    snprintf(buf, sizeof(buf), "%s at line %d, column %d [%s:%d]", msg, jline, col, file, line);
     rb_funcall(pi->handler, oj_error_id, 3, rb_str_new2(buf), LONG2NUM(jline), LONG2NUM(col));
 }
 
