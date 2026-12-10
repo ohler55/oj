@@ -1273,10 +1273,48 @@ void oj_set_error_at(ParseInfo pi, VALUE err_clas, const char *file, int line, c
     }
 }
 
-static VALUE protect_parse(VALUE pip) {
-    oj_parse2((ParseInfo)pip);
+struct _strParse {
+    ParseInfo pi;
+    VALUE     lock;  // input String to lock or Qnil
+    bool      locked;
+};
+
+static VALUE protect_parse(VALUE x) {
+    struct _strParse *sp = (struct _strParse *)x;
+
+    if (Qnil != sp->lock) {
+        rb_str_locktmp(sp->lock);
+        sp->locked = true;
+    }
+    oj_parse2(sp->pi);
 
     return Qnil;
+}
+
+// The string parser reads the input String in place while callbacks such as
+// a document block, a handler, hash_class#[]= or json_create run Ruby code.
+// The String is locked for the length of the parse so that code can not
+// change it and free the bytes being read. A frozen String can not change
+// and does not need the lock.
+static void parse_locked(ParseInfo pi, VALUE *inputp, int *linep) {
+    struct _strParse sp = {pi, Qnil, false};
+
+    if (T_STRING == rb_type(*inputp) && RSTRING_PTR(*inputp) == pi->json && !OBJ_FROZEN(*inputp)) {
+        sp.lock = *inputp;
+    }
+    rb_protect(protect_parse, (VALUE)&sp, linep);
+    if (sp.locked) {
+        rb_str_unlocktmp(sp.lock);
+    } else if (Qnil != sp.lock) {
+        // The String is already locked, most likely by another parse of it
+        // that is waiting on a callback. Read from a frozen copy instead.
+        rb_set_errinfo(Qnil);
+        *inputp  = rb_str_new_frozen(*inputp);
+        pi->json = RSTRING_PTR(*inputp);
+        pi->end  = pi->json + RSTRING_LEN(*inputp);
+        sp.lock  = Qnil;
+        rb_protect(protect_parse, (VALUE)&sp, linep);
+    }
 }
 
 extern int oj_utf8_index;
@@ -1410,7 +1448,7 @@ oj_pi_parse(int argc, VALUE *argv, ParseInfo pi, char *json, size_t len, int yie
     wrapped_stack = oj_stack_init(&pi->stack, pi->circ_array);
     buf_init(&esc_buf);
     pi->esc_buf = &esc_buf;
-    rb_protect(protect_parse, (VALUE)pi, &line);
+    parse_locked(pi, &input, &line);
     // Only when no error or non-parse exception was raised and nothing is on
     // the stack was the input actually empty. A top-level parse error or a
     // deferred hash (built at its closing brace from buffered pairs) leaves

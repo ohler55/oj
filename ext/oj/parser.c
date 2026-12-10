@@ -1667,9 +1667,10 @@ static VALUE load_rescue(VALUE self, VALUE x) {
 }
 
 struct _readArg {
-    VALUE reader;
-    VALUE buf;
-    bool  started;
+    ojParser p;
+    VALUE    reader;
+    VALUE    buf;
+    bool     started;
 };
 
 static VALUE read_partial(VALUE x) {
@@ -1684,10 +1685,19 @@ static VALUE read_partial(VALUE x) {
     return Qtrue;
 }
 
+static VALUE parse_buf(VALUE x) {
+    struct _readArg *a = (struct _readArg *)x;
+
+    parse(a->p, (byte *)RSTRING_PTR(a->buf), (size_t)RSTRING_LEN(a->buf), true);
+
+    return Qnil;
+}
+
 static void load(ojParser p) {
     volatile VALUE  rbuf = rb_str_new2("");
     struct _readArg a;
 
+    a.p       = p;
     a.reader  = p->reader;
     a.buf     = rbuf;
     a.started = false;
@@ -1695,7 +1705,11 @@ static void load(ojParser p) {
     p->start(p);
     while (Qtrue == rb_rescue2(read_partial, (VALUE)&a, load_rescue, Qnil, rb_eEOFError, (VALUE)0)) {
         if (0 < RSTRING_LEN(rbuf)) {
-            parse(p, (byte *)StringValuePtr(rbuf), (size_t)RSTRING_LEN(rbuf), true);
+            // The reader may keep a reference to the buffer and the delegate
+            // callbacks run Ruby code. Lock the buffer while it is parsed so
+            // that code can not change it and free the bytes being read.
+            rb_str_locktmp(rbuf);
+            rb_ensure(parse_buf, (VALUE)&a, rb_str_unlocktmp, rbuf);
         }
     }
     validate_document_end(p);
