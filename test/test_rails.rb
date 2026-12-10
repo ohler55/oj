@@ -458,6 +458,63 @@ class RailsJuice < Minitest::Test
     Oj.default_options = orig
   end
 
+  # ActiveSupport::JSON::Encoding.time_precision becomes one digit of a printf
+  # format, so it has to be kept to 0 through 9 as :second_precision is.
+  # set_encoder takes the value that is already set and time_precision= the
+  # ones set after it.
+  def test_time_precision_out_of_range
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY)
+      require 'oj'
+      module ActiveSupport
+        module JSON
+          module Encoding
+            @use_standard_json_time_format = true
+            @time_precision = -6
+            class << self
+              attr_accessor :use_standard_json_time_format, :escape_html_entities_in_json, :time_precision
+            end
+          end
+        end
+        def self.json_encoder=(encoder)
+        end
+      end
+      Oj::Rails.set_encoder
+      Oj::Rails.optimize(Time)
+      t = Time.at(1_700_000_000, 123_456_789, :nsec)
+      times = [t.getutc, t.getlocal(3600)]
+      puts Oj::Rails.encode(times)
+      [-1, -48, 0, 3, 9, 10, 20].each do |precision|
+        ActiveSupport::JSON::Encoding.time_precision = precision
+        puts Oj::Rails.encode(times)
+      end
+    RUBY
+
+    assert_predicate(status, :success?, err)
+    none = %(["2023-11-14T22:13:20Z","2023-11-14T23:13:20+01:00"]\n)
+    nine = %(["2023-11-14T22:13:20.123456789Z","2023-11-14T23:13:20.123456789+01:00"]\n)
+    three = %(["2023-11-14T22:13:20.123Z","2023-11-14T23:13:20.123+01:00"]\n)
+    assert_equal((none * 4) + three + (nine * 3), out)
+  end
+
+  # The minutes of the zone are what is left of utc_offset after the hours, on
+  # either side of UTC.
+  def test_time_zone_with_minutes
+    Oj::Rails.optimize(Time)
+    e = Oj::Rails::Encoder.new(second_precision: 3)
+    t = Time.at(1_700_000_000, 123_456_789, :nsec)
+
+    assert_equal('"2023-11-15T03:43:20.123+05:30"', e.encode(t.getlocal(19_800)))
+    assert_equal('"2023-11-14T18:28:20.123-03:45"', e.encode(t.getlocal(-13_500)))
+    assert_equal('"2023-11-15T03:43:20.123+05:30"',
+                 Oj.dump(t.getlocal(19_800), mode: :custom, time_format: :xmlschema, second_precision: 3))
+    assert_equal('"2023-11-14T18:28:20.123-03:45"',
+                 Oj.dump(t.getlocal(-13_500), mode: :custom, time_format: :xmlschema, second_precision: 3))
+  ensure
+    Oj::Rails.deoptimize(Time)
+  end
+
   # A String :indent forces the numeric one to zero, but dump_array sized the
   # closing indent from the numeric one, so a deeply nested array wrote past
   # the end of the output buffer.
