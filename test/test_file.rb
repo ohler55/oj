@@ -351,6 +351,32 @@ class FileJuice < Minitest::Test
     end
   end
 
+  def test_load_file_missing
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, 'missing.json')
+      doc_err = assert_raises(IOError) { Oj::Doc.open_file(path) }
+
+      err = assert_raises(IOError) { Oj.load_file(path) }
+      assert_equal(doc_err.message, err.message)
+
+      %i[object strict compat null custom rails wab].each do |mode|
+        mode_err = assert_raises(IOError, mode.inspect) { Oj.load_file(path, mode: mode) }
+        assert_equal(doc_err.message, mode_err.message)
+      end
+    end
+  end
+
+  def test_load_file_valid
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, 'valid.json')
+      File.write(path, '{"a":1,"b":[true,null,"ok"]}')
+
+      expected = { 'a' => 1, 'b' => [true, nil, 'ok'] }
+      assert_equal(expected, Oj.load_file(path))
+      assert_equal(expected, Oj.load_file(path, mode: :compat))
+    end
+  end
+
   def test_path_with_nul
     Dir.mktmpdir do |dir|
       path = File.join(dir, 'nul.json')
