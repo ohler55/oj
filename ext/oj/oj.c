@@ -1656,14 +1656,20 @@ static VALUE load_file(int argc, VALUE *argv, VALUE self) {
         WCHAR *wide_path;
         wide_path = rb_w32_mbstr_to_wstr(CP_UTF8, path, -1, NULL);
         fd        = rb_w32_wopen(wide_path, O_RDONLY);
+        if (0 > fd) {
+            int err = errno;
+
+            OJ_FREE(wide_path);
+            rb_raise(rb_eIOError, "%s", strerror(err));
+        }
         OJ_FREE(wide_path);
     }
 #else
     fd = open(path, O_RDONLY);
-#endif
-    if (0 == fd) {
+    if (0 > fd) {
         rb_raise(rb_eIOError, "%s", strerror(errno));
     }
+#endif
     switch (mode) {
     case StrictMode:
     case NullMode: oj_set_strict_callbacks(&pi); return oj_pi_sparse(argc, argv, &pi, fd);
