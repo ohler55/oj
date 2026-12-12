@@ -292,12 +292,26 @@ static VALUE parse_options_body(VALUE arg) {
 }
 
 void oj_str_writer_parse_options(VALUE ropts, Options copts) {
+    struct _options      base  = *copts;
     struct _parseOptsArg arg   = {ropts, copts};
     int                  state = 0;
 
     rb_protect(parse_options_body, (VALUE)&arg, &state);
     if (0 != state) {
-        oj_free_call_options(copts);
+        // Compare with the copy taken before parsing. Ruby code can run while
+        // parsing and replace oj_default_options, as in write_call_ensure().
+        if (NULL != copts->create_id && base.create_id != copts->create_id) {
+            OJ_R_FREE((char *)copts->create_id);
+        }
+        if (NULL != copts->ignore && base.ignore != copts->ignore) {
+            OJ_R_FREE(copts->ignore);
+        }
+        if (NULL != copts->dump_opts.only && base.dump_opts.only != copts->dump_opts.only) {
+            OJ_R_FREE((void *)copts->dump_opts.only);
+        }
+        if (NULL != copts->dump_opts.except && base.dump_opts.except != copts->dump_opts.except) {
+            OJ_R_FREE((void *)copts->dump_opts.except);
+        }
         rb_jump_tag(state);
     }
 }
