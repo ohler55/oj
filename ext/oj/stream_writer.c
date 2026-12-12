@@ -119,7 +119,6 @@ static VALUE stream_writer_new(int argc, VALUE *argv, VALUE self) {
     } else {
         rb_raise(rb_eArgError, "expected an IO Object.");
     }
-    opts = oj_default_options;
     if (2 == argc && T_HASH == rb_type(argv[1])) {
         volatile VALUE v;
 
@@ -134,9 +133,14 @@ static VALUE stream_writer_new(int argc, VALUE *argv, VALUE self) {
             }
             buf_size = FIX2INT(v);
         }
-        ropts = argv[1];
-        oj_str_writer_parse_options(ropts, &opts);
+        ropts       = argv[1];
         flush_limit = buf_size;
+    }
+    // Copy the defaults after the lookup above. It can call eql? on a key,
+    // and Ruby code there can replace them.
+    opts = oj_default_options;
+    if (Qnil != ropts) {
+        oj_str_writer_parse_options(ropts, &opts);
     }
     sw = OJ_R_ALLOC(struct _streamWriter);
     memset(sw, 0, sizeof(struct _streamWriter));

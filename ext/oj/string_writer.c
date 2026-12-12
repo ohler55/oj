@@ -292,26 +292,29 @@ static VALUE parse_options_body(VALUE arg) {
 }
 
 void oj_str_writer_parse_options(VALUE ropts, Options copts) {
-    struct _options      base  = *copts;
+    struct _options      own;
     struct _parseOptsArg arg   = {ropts, copts};
     int                  state = 0;
 
+    // Own the buffers before parsing. Ruby code can run while parsing and
+    // replace oj_default_options, which frees the buffers copts aliases.
+    oj_options_take_ownership(copts);
+    own = *copts;
     rb_protect(parse_options_body, (VALUE)&arg, &state);
+    if (NULL != own.create_id && own.create_id != copts->create_id) {
+        OJ_R_FREE((char *)own.create_id);
+    }
+    if (NULL != own.ignore && own.ignore != copts->ignore) {
+        OJ_R_FREE(own.ignore);
+    }
+    if (NULL != own.dump_opts.only && own.dump_opts.only != copts->dump_opts.only) {
+        OJ_R_FREE((void *)own.dump_opts.only);
+    }
+    if (NULL != own.dump_opts.except && own.dump_opts.except != copts->dump_opts.except) {
+        OJ_R_FREE((void *)own.dump_opts.except);
+    }
     if (0 != state) {
-        // Compare with the copy taken before parsing. Ruby code can run while
-        // parsing and replace oj_default_options, as in write_call_ensure().
-        if (NULL != copts->create_id && base.create_id != copts->create_id) {
-            OJ_R_FREE((char *)copts->create_id);
-        }
-        if (NULL != copts->ignore && base.ignore != copts->ignore) {
-            OJ_R_FREE(copts->ignore);
-        }
-        if (NULL != copts->dump_opts.only && base.dump_opts.only != copts->dump_opts.only) {
-            OJ_R_FREE((void *)copts->dump_opts.only);
-        }
-        if (NULL != copts->dump_opts.except && base.dump_opts.except != copts->dump_opts.except) {
-            OJ_R_FREE((void *)copts->dump_opts.except);
-        }
+        oj_options_release(copts);
         rb_jump_tag(state);
     }
 }
