@@ -47,7 +47,7 @@ void oj_reader_init(Reader reader, VALUE io, int fd, bool to_s) {
     reader->free_head       = 0;
     reader->in_val          = Qnil;
 
-    if (0 != fd) {
+    if (0 <= fd) {
         reader->read_func = read_from_fd;
         reader->fd        = fd;
     } else if (rb_cString == io_class) {

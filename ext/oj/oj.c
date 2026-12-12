@@ -1591,7 +1591,8 @@ static VALUE load(int argc, VALUE *argv, VALUE self) {
  * returned.
  *
  * If the input file is not a valid JSON document (an empty file is not a valid
- * JSON document) an exception is raised.
+ * JSON document) an exception is raised. An IOError is raised if the file
+ * cannot be opened.
  *
  * This is a stream based parser which allows a large or huge file to be loaded
  * without pulling the whole file into memory.
@@ -1656,14 +1657,20 @@ static VALUE load_file(int argc, VALUE *argv, VALUE self) {
         WCHAR *wide_path;
         wide_path = rb_w32_mbstr_to_wstr(CP_UTF8, path, -1, NULL);
         fd        = rb_w32_wopen(wide_path, O_RDONLY);
+        if (0 > fd) {
+            int err = errno;
+
+            OJ_FREE(wide_path);
+            rb_raise(rb_eIOError, "%s: %" PRIsVALUE, strerror(err), argv[0]);
+        }
         OJ_FREE(wide_path);
     }
 #else
     fd = open(path, O_RDONLY);
-#endif
-    if (0 == fd) {
-        rb_raise(rb_eIOError, "%s", strerror(errno));
+    if (0 > fd) {
+        rb_raise(rb_eIOError, "%s: %" PRIsVALUE, strerror(errno), argv[0]);
     }
+#endif
     switch (mode) {
     case StrictMode:
     case NullMode: oj_set_strict_callbacks(&pi); return oj_pi_sparse(argc, argv, &pi, fd);

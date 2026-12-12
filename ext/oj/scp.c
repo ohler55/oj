@@ -180,6 +180,6 @@ oj_sc_parse(int argc, VALUE *argv, VALUE self) {
     if (T_STRING == rb_type(input)) {
         return oj_pi_parse(argc - 1, argv + 1, &pi, 0, 0, 1);
     } else {
-        return oj_pi_sparse(argc - 1, argv + 1, &pi, 0);
+        return oj_pi_sparse(argc - 1, argv + 1, &pi, -1);
     }
 }
