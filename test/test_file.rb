@@ -4,6 +4,7 @@
 $LOAD_PATH << __dir__
 
 require 'helper'
+require 'open3'
 require 'tmpdir'
 
 class FileJuice < Minitest::Test
@@ -257,6 +258,7 @@ class FileJuice < Minitest::Test
 
       objects = Oj.load_file(f.path)
       assert_equal(Oj.load(json), objects)
+      assert_equal(objects, Oj.load_file(f.path, mode: :compat))
     end
   end
 
@@ -357,23 +359,30 @@ class FileJuice < Minitest::Test
       doc_err = assert_raises(IOError) { Oj::Doc.open_file(path) }
 
       err = assert_raises(IOError) { Oj.load_file(path) }
-      assert_equal(doc_err.message, err.message)
+      assert_equal("#{doc_err.message}: #{path}", err.message)
 
       %i[object strict compat null custom rails wab].each do |mode|
         mode_err = assert_raises(IOError, mode.inspect) { Oj.load_file(path, mode: mode) }
-        assert_equal(doc_err.message, mode_err.message)
+        assert_equal("#{doc_err.message}: #{path}", mode_err.message)
       end
     end
   end
 
-  def test_load_file_valid
-    Dir.mktmpdir do |dir|
-      path = File.join(dir, 'valid.json')
-      File.write(path, '{"a":1,"b":[true,null,"ok"]}')
+  # Close fd 0 in the child after loading Oj so the next open can reuse it.
+  def test_load_file_when_fd_0_is_closed
+    skip 'uses the x86_64 Linux close syscall on CRuby' unless RUBY_ENGINE == 'ruby' && RUBY_PLATFORM.start_with?('x86_64-linux')
 
-      expected = { 'a' => 1, 'b' => [true, nil, 'ok'] }
-      assert_equal(expected, Oj.load_file(path))
-      assert_equal(expected, Oj.load_file(path, mode: :compat))
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, '123'), '{"a":1}')
+      out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY, chdir: dir)
+        require 'oj'
+        syscall(3, 0)
+        print Oj.load_file('123').inspect, ' ', File.open('123', &:fileno)
+      RUBY
+      assert_predicate(status, :success?, err)
+      assert_equal("#{{ 'a' => 1 }.inspect} 0", out)
     end
   end
 
