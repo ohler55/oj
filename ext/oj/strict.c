@@ -207,7 +207,7 @@ oj_strict_parse(int argc, VALUE *argv, VALUE self) {
     if (T_STRING == rb_type(*argv)) {
         return oj_pi_parse(argc, argv, &pi, 0, 0, true);
     } else {
-        return oj_pi_sparse(argc, argv, &pi, 0);
+        return oj_pi_sparse(argc, argv, &pi, -1);
     }
 }
 

@@ -931,7 +931,7 @@ CLEANUP:
         pi->options.str_rx.tail = NULL;
     }
     oj_free_call_options(&pi->options);
-    if (0 != fd) {
+    if (0 <= fd) {
 #ifdef _WIN32
         rb_w32_close(fd);
 #else

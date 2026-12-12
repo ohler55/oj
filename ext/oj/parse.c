@@ -1311,7 +1311,7 @@ oj_pi_parse(int argc, VALUE *argv, ParseInfo pi, char *json, size_t len, int yie
 #endif
         } else if (rb_respond_to(input, oj_read_id)) {
             // use stream parser instead
-            return oj_pi_sparse(argc, argv, pi, 0);
+            return oj_pi_sparse(argc, argv, pi, -1);
         } else {
             rb_raise(rb_eArgError, "parse() expected a String or IO Object.");
         }

@@ -575,7 +575,7 @@ static VALUE mimic_parse_core(int argc, VALUE *argv, VALUE self, bool bang) {
     if (T_STRING == rb_type(*args)) {
         return oj_pi_parse(1, args, &pi, 0, 0, false);
     } else {
-        return oj_pi_sparse(1, args, &pi, 0);
+        return oj_pi_sparse(1, args, &pi, -1);
     }
 }
 
