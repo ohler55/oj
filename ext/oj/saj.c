@@ -288,7 +288,6 @@ static void read_num(ParseInfo pi, const char *key) {
     long    div   = 1;
     long    e     = 0;
     int     neg   = 0;
-    int     eneg  = 0;
     int     big   = 0;
 
     if ('-' == *pi->s) {
@@ -338,10 +337,7 @@ static void read_num(ParseInfo pi, const char *key) {
     }
     if ('e' == *pi->s || 'E' == *pi->s) {
         pi->s++;
-        if ('-' == *pi->s) {
-            pi->s++;
-            eneg = 1;
-        } else if ('+' == *pi->s) {
+        if ('-' == *pi->s || '+' == *pi->s) {
             pi->s++;
         }
         for (; '0' <= *pi->s && *pi->s <= '9'; pi->s++) {
@@ -379,20 +375,15 @@ static void read_num(ParseInfo pi, const char *key) {
             }
             *pi->s = c;
         } else {
-            double d = (double)n + (double)a / (double)div;
+            // Let strtod() convert the text so the result is the double
+            // nearest to the decimal value. Adding the integer and fraction
+            // parts as doubles can be off by one unit in the last place.
+            char   c = *pi->s;
+            double d;
 
-            if (neg) {
-                d = -d;
-            }
-            if (1 < big) {
-                e += big - 1;
-            }
-            if (0 != e) {
-                if (eneg) {
-                    e = -e;
-                }
-                d *= pow(10.0, e);
-            }
+            *pi->s = '\0';
+            d      = strtod(start, NULL);
+            *pi->s = c;
             if (pi->has_add_value) {
                 call_add_value(pi->handler, rb_float_new(d), key);
             }

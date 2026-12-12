@@ -83,6 +83,22 @@ class SajTest < Minitest::Test
     assert_equal((12_345.6789e7 * 10_000).to_i, (handler.calls[0][1] * 10_000).to_i)
   end
 
+  def test_float_nearest
+    handler = AllSaj.new()
+    json = %{[7.69,1.14,-1.36,1.39,1.57,1.59,12345.6789e7,-2.5e-3]}
+    Oj.saj_parse(handler, json)
+    assert_equal([[:array_start, nil],
+                  [:add_value, 7.69, nil],
+                  [:add_value, 1.14, nil],
+                  [:add_value, -1.36, nil],
+                  [:add_value, 1.39, nil],
+                  [:add_value, 1.57, nil],
+                  [:add_value, 1.59, nil],
+                  [:add_value, 12_345.6789e7, nil],
+                  [:add_value, -2.5e-3, nil],
+                  [:array_end, nil]], handler.calls)
+  end
+
   def test_array_empty
     handler = AllSaj.new()
     json = %{[]}
