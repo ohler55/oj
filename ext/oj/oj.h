@@ -288,6 +288,7 @@ extern void  oj_init_doc(void);
 extern void  oj_string_writer_init(void);
 extern void  oj_stream_writer_init(void);
 extern void  oj_str_writer_init(StrWriter sw, int buf_size);
+extern void  oj_str_writer_parse_options(VALUE ropts, Options copts);
 extern VALUE oj_define_mimic_json(int argc, VALUE *argv, VALUE self);
 extern VALUE oj_mimic_generate(int argc, VALUE *argv, VALUE self);
 extern VALUE oj_mimic_pretty_generate(int argc, VALUE *argv, VALUE self);

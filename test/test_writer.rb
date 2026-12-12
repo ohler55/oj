@@ -396,9 +396,49 @@ class OjWriter < Minitest::Test
     assert_equal(%|{"b":1}|, w.to_s)
   end
 
+  def test_string_writer_invalid_options
+    e = assert_raises(ArgumentError) { Oj::StringWriter.new(:mode => :bad) }
+    assert_match(/:mode must be/, e.message)
+
+    e = assert_raises(TypeError) { Oj::StringWriter.new(:indent => :bad) }
+    assert_match(/indent must be/, e.message)
+
+    assert_raises(ArgumentError) do
+      Oj::StringWriter.new(:create_id => '^x', :only => ['a'], :except => ['b'], :ignore => [Jeez], :mode => :bad)
+    end
+
+    w = Oj::StringWriter.new(:mode => :compat, :indent => 0)
+    w.push_object()
+    w.push_value(1, 'a')
+    w.pop()
+    assert_equal(%|{"a":1}\n|, w.to_s)
+  end
+
   def test_stream_writer_without_a_stream
     e = assert_raises(ArgumentError) { Oj::StreamWriter.new }
     assert_match(/wrong number of arguments/, e.message)
+  end
+
+  def test_stream_writer_invalid_options
+    e = assert_raises(ArgumentError) { Oj::StreamWriter.new(StringIO.new, :mode => :bad, :buffer_size => 4096) }
+    assert_match(/:mode must be/, e.message)
+
+    e = assert_raises(ArgumentError) { Oj::StreamWriter.new(StringIO.new, :buffer_size => 'bad') }
+    assert_match(/:buffer size must be a Integer/, e.message)
+
+    assert_raises(ArgumentError) do
+      Oj::StreamWriter.new(StringIO.new,
+                           :create_id => '^x', :only => ['a'], :except => ['b'], :ignore => [Jeez],
+                           :mode => :bad, :buffer_size => 4096)
+    end
+
+    output = StringIO.open('', 'w+')
+    w = Oj::StreamWriter.new(output, :mode => :compat, :indent => 0, :buffer_size => 4096)
+    w.push_object()
+    w.push_value(1, 'a')
+    w.pop()
+    w.flush()
+    assert_equal(%|{"a":1}\n|, output.string())
   end
 
   def test_stream_writer_only

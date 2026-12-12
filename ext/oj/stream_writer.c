@@ -90,11 +90,16 @@ static VALUE buffer_size_sym = Qundef;
  * - *options* [_Hash_] formatting options
  */
 static VALUE stream_writer_new(int argc, VALUE *argv, VALUE self) {
-    StreamWriterType type = STREAM_IO;
-    int              fd   = 0;
+    StreamWriterType type        = STREAM_IO;
+    int              fd          = 0;
+    int              buf_size    = 4096;
+    int              flush_limit = 0;
+    VALUE            ropts       = Qnil;
+    struct _options  opts;
     VALUE            stream;
     VALUE            clas;
     StreamWriter     sw;
+    volatile VALUE   rsw;
 #if !IS_WINDOWS
     VALUE s;
 #endif
@@ -114,36 +119,44 @@ static VALUE stream_writer_new(int argc, VALUE *argv, VALUE self) {
     } else {
         rb_raise(rb_eArgError, "expected an IO Object.");
     }
-    sw = OJ_R_ALLOC(struct _streamWriter);
     if (2 == argc && T_HASH == rb_type(argv[1])) {
         volatile VALUE v;
-        int            buf_size = 0;
 
+        buf_size = 0;
         if (Qundef == buffer_size_sym) {
             buffer_size_sym = ID2SYM(rb_intern("buffer_size"));
             rb_gc_register_address(&buffer_size_sym);
         }
         if (Qnil != (v = rb_hash_lookup(argv[1], buffer_size_sym))) {
             if (rb_cInteger != rb_obj_class(v)) {
-                OJ_R_FREE(sw);
                 rb_raise(rb_eArgError, ":buffer size must be a Integer.");
             }
             buf_size = FIX2INT(v);
         }
-        oj_str_writer_init(&sw->sw, buf_size);
-        oj_parse_options(argv[1], &sw->sw.opts);
-        sw->flush_limit = buf_size;
-    } else {
-        oj_str_writer_init(&sw->sw, 4096);
-        sw->flush_limit = 0;
+        ropts       = argv[1];
+        flush_limit = buf_size;
     }
-    oj_options_take_ownership(&sw->sw.opts);
-    sw->sw.out.indent = out_indent(&sw->sw.opts);
-    sw->stream        = stream;
-    sw->type          = type;
-    sw->fd            = fd;
+    // Copy the defaults after the lookup above. It can call eql? on a key,
+    // and Ruby code there can replace them.
+    opts = oj_default_options;
+    if (Qnil != ropts) {
+        oj_str_writer_parse_options(ropts, &opts);
+    }
+    sw = OJ_R_ALLOC(struct _streamWriter);
+    memset(sw, 0, sizeof(struct _streamWriter));
+    sw->sw.opts.hash_class  = Qnil;
+    sw->sw.opts.array_class = Qnil;
+    sw->stream              = stream;
+    rsw                     = TypedData_Wrap_Struct(oj_stream_writer_class, &oj_stream_writer_type, sw);
+    oj_options_take_ownership(&opts);
+    sw->sw.opts = opts;
+    oj_str_writer_init(&sw->sw, buf_size);
+    sw->flush_limit = flush_limit;
+    sw->type        = type;
+    sw->fd          = fd;
+    RB_GC_GUARD(ropts);
 
-    return TypedData_Wrap_Struct(oj_stream_writer_class, &oj_stream_writer_type, sw);
+    return rsw;
 }
 
 /* Document-method: push_key
