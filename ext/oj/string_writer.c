@@ -40,9 +40,8 @@ static void maybe_comma(StrWriter sw) {
     }
 }
 
-// Used by stream writer also.
+// Used by stream writer also. Caller must initialize sw->opts first.
 void oj_str_writer_init(StrWriter sw, int buf_size) {
-    sw->opts       = oj_default_options;
     sw->depth      = 0;
     sw->types      = OJ_R_ALLOC_N(char, 256);
     sw->types_end  = sw->types + 256;
@@ -279,6 +278,30 @@ StrWriter oj_str_writer_unwrap(VALUE writer) {
     return sw;
 }
 
+struct _parseOptsArg {
+    VALUE   ropts;
+    Options copts;
+};
+
+static VALUE parse_options_body(VALUE arg) {
+    struct _parseOptsArg *a = (struct _parseOptsArg *)arg;
+
+    oj_parse_options(a->ropts, a->copts);
+
+    return Qnil;
+}
+
+void oj_str_writer_parse_options(VALUE ropts, Options copts) {
+    struct _parseOptsArg arg   = {ropts, copts};
+    int                  state = 0;
+
+    rb_protect(parse_options_body, (VALUE)&arg, &state);
+    if (0 != state) {
+        oj_free_call_options(copts);
+        rb_jump_tag(state);
+    }
+}
+
 /* Document-method: new
  * call-seq: new(io, options)
  *
@@ -296,16 +319,26 @@ StrWriter oj_str_writer_unwrap(VALUE writer) {
  * - *options* [_Hash_] formatting options
  */
 static VALUE str_writer_new(int argc, VALUE *argv, VALUE self) {
-    StrWriter sw = OJ_R_ALLOC(struct _strWriter);
+    struct _options opts  = oj_default_options;
+    VALUE           ropts = Qnil;
+    StrWriter       sw;
+    volatile VALUE  rsw;
 
-    oj_str_writer_init(sw, 0);
     if (1 == argc) {
-        oj_parse_options(argv[0], &sw->opts);
+        ropts = argv[0];
+        oj_str_writer_parse_options(ropts, &opts);
     }
-    oj_options_take_ownership(&sw->opts);
-    sw->out.indent = out_indent(&sw->opts);
+    sw = OJ_R_ALLOC(struct _strWriter);
+    memset(sw, 0, sizeof(struct _strWriter));
+    sw->opts.hash_class  = Qnil;
+    sw->opts.array_class = Qnil;
+    rsw                  = TypedData_Wrap_Struct(oj_string_writer_class, &oj_string_writer_type, sw);
+    oj_options_take_ownership(&opts);
+    sw->opts = opts;
+    oj_str_writer_init(sw, 0);
+    RB_GC_GUARD(ropts);
 
-    return TypedData_Wrap_Struct(oj_string_writer_class, &oj_string_writer_type, sw);
+    return rsw;
 }
 
 /* Document-method: push_key
