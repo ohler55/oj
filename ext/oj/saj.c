@@ -5,6 +5,7 @@
 #include <sys/resource.h> /* for getrlimit() on linux */
 #endif
 #include <math.h>
+#include <ruby/util.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -374,19 +375,21 @@ static void read_num(ParseInfo pi, const char *key) {
                 call_add_value(pi->handler, rb_funcall(rb_cObject, oj_bigdecimal_id, 1, rb_str_new2(start)), key);
             }
             *pi->s = c;
-        } else {
+        } else if (pi->has_add_value) {
             // Let strtod() convert the text so the result is the double
             // nearest to the decimal value. Adding the integer and fraction
             // parts as doubles can be off by one unit in the last place.
             char   c = *pi->s;
+            char  *end;
             double d;
 
             *pi->s = '\0';
-            d      = strtod(start, NULL);
+            d      = strtod(start, &end);
             *pi->s = c;
-            if (pi->has_add_value) {
-                call_add_value(pi->handler, rb_float_new(d), key);
+            if (end == start && neg) {
+                d = -0.0;
             }
+            call_add_value(pi->handler, rb_float_new(d), key);
         }
     }
 }
