@@ -809,9 +809,22 @@ void oj_sparse2(ParseInfo pi) {
                 oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "unexpected character");
             }
             return;
-        default:
-            oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "unexpected character '%c' [0x%02x]", c, c);
+        default: {
+            unsigned char uc = (unsigned char)c;
+
+            if (uc >= 0x80) {
+                oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "unexpected character [0x%02x]", uc);
+            } else {
+                oj_set_error_at(pi,
+                                oj_parse_error_class,
+                                __FILE__,
+                                __LINE__,
+                                "unexpected character '%c' [0x%02x]",
+                                c,
+                                uc);
+            }
             return;
+        }
         }
         if (err_has(&pi->err)) {
             return;
