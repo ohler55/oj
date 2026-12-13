@@ -1320,6 +1320,10 @@ class CompatJuice < Minitest::Test
       stream_err = assert_raises(stream_err_class, "compat_load(io '01') with default mode #{mode}") { Oj.compat_load(reader_class.new('01')) }
       assert_match(/not a number/, stream_err.message)
       refute_match(/Empty input/, stream_err.message)
+
+      trunc_err = assert_raises(stream_err_class, "compat_load(io '{\"a\":1') with default mode #{mode}") { Oj.compat_load(reader_class.new('{"a":1')) }
+      assert_match(/Hash\/Object not terminated/, trunc_err.message)
+      refute_match(/Empty input/, trunc_err.message)
     end
   ensure
     Oj.default_options = orig
