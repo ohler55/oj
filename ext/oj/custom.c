@@ -1073,6 +1073,7 @@ oj_custom_parse(int argc, VALUE *argv, VALUE self) {
 
     parse_info_init(&pi);
     pi.options           = oj_default_options;
+    pi.options.mode      = CustomMode;
     pi.handler           = Qnil;
     pi.err_class         = Qnil;
     pi.max_depth         = 0;
@@ -1093,6 +1094,7 @@ oj_custom_parse_cstr(int argc, VALUE *argv, char *json, size_t len) {
 
     parse_info_init(&pi);
     pi.options           = oj_default_options;
+    pi.options.mode      = CustomMode;
     pi.handler           = Qnil;
     pi.err_class         = Qnil;
     pi.max_depth         = 0;
