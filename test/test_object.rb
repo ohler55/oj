@@ -1681,6 +1681,17 @@ class ObjectJuice < Minitest::Test
     end
   end
 
+  def test_object_load_ignores_default_mode
+    Oj.default_options = { :mode => :strict }
+    assert_equal(1, Oj.object_load('+1'))
+    assert_equal(1, Oj.object_load('1.'))
+
+    Oj.default_options = { :mode => :compat }
+    assert_equal(1, Oj.object_load('01'))
+    assert_nil(Oj.object_load(''))
+    assert_raises(Oj::ParseError) { Oj.object_load('"\x41"') }
+  end
+
   def dump_and_load(obj, trace=false)
     json = Oj.dump(obj, :indent => 2, :mode => :object)
     puts json if trace

@@ -1283,6 +1283,59 @@ class CompatJuice < Minitest::Test
     assert_equal(expected.join, out)
   end
 
+  def test_compat_load_ignores_default_mode
+    reader_class = Class.new do
+      def initialize(json)
+        @io = StringIO.new(json)
+      end
+
+      def read(*args)
+        @io.read(*args)
+      end
+    end
+
+    [:object, :strict, :null, :wab, :custom, :rails].each do |mode|
+      Oj.default_options = { :mode => mode }
+      assert_equal('x41', Oj.compat_load('"\x41"'), "default mode #{mode}")
+      assert_equal('x41', Oj.load('"\x41"', :mode => :compat), "default mode #{mode}")
+
+      err = assert_raises(EncodingError, "compat_load('01') with default mode #{mode}") { Oj.compat_load('01') }
+      assert_match(/not a number/, err.message)
+      refute_match(/Empty input/, err.message)
+
+      err2 = assert_raises(EncodingError, "load('01', mode: :compat) with default mode #{mode}") { Oj.load('01', :mode => :compat) }
+      assert_match(/not a number/, err2.message)
+      refute_match(/Empty input/, err2.message)
+
+      stream_err = assert_raises(EncodingError, "compat_load(io '01') with default mode #{mode}") { Oj.compat_load(reader_class.new('01')) }
+      assert_match(/not a number/, stream_err.message)
+      refute_match(/Empty input/, stream_err.message)
+    end
+  end
+
+  def test_mimic_json_load_ignores_default_mode
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY)
+      require 'oj'
+      Oj.mimic_JSON
+      Oj.default_options = { :mode => :object }
+      puts JSON.load('"\\x41"')
+      begin
+        JSON.load('01')
+      rescue JSON::ParserError => e
+        puts e.class.name
+        puts e.message
+      end
+    RUBY
+    assert_predicate(status, :success?, err)
+    lines = out.lines(chomp: true)
+    assert_equal('x41', lines[0])
+    assert_equal('JSON::ParserError', lines[1])
+    assert_match(/not a number/, lines[2])
+    refute_match(/Empty input/, lines[2])
+  end
+
   def dump_and_load(obj, trace=false)
     json = Oj.dump(obj)
     puts json if trace

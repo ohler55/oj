@@ -629,4 +629,16 @@ class RailsJuice < Minitest::Test
     assert_predicate(status, :success?, err)
     assert_equal('{},{}', out)
   end
+
+  def test_rails_default_mode_vs_compat_load
+    orig = Oj.default_options
+    Oj.default_options = { mode: :rails }
+    assert_equal(1, Oj.load('01'))
+    assert_equal(1, Oj.load('01', mode: :rails))
+    assert_raises(EncodingError) { Oj.load('"\x41"') }
+    assert_raises(EncodingError) { Oj.load('"\x41"', mode: :rails) }
+    assert_equal('x41', Oj.compat_load('"\x41"'))
+  ensure
+    Oj.default_options = orig
+  end
 end
