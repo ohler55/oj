@@ -260,6 +260,7 @@ oj_compat_load(int argc, VALUE *argv, VALUE self) {
     pi.options.allow_nan    = Yes;
     pi.options.nilnil       = Yes;
     pi.options.empty_string = Yes;
+    pi.json_load            = true;
     oj_set_compat_callbacks(&pi);
 
     if (T_STRING == rb_type(*argv)) {

@@ -71,6 +71,7 @@ typedef struct _parseInfo {
     void (*add_value)(struct _parseInfo *pi, VALUE val);
     VALUE err_class;
     bool  has_callbacks;
+    bool  json_load;
     // read_escaped_str() frees the heap part after each string, before a
     // document block can suspend the fiber indefinitely. If an error or an
     // exception cuts a string short, oj_pi_parse() or oj_pi_sparse() frees it.
