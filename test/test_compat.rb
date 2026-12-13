@@ -1284,6 +1284,7 @@ class CompatJuice < Minitest::Test
   end
 
   def test_compat_load_ignores_default_mode
+    orig = Oj.default_options
     reader_class = Class.new do
       def initialize(json)
         @io = StringIO.new(json)
@@ -1311,6 +1312,8 @@ class CompatJuice < Minitest::Test
       assert_match(/not a number/, stream_err.message)
       refute_match(/Empty input/, stream_err.message)
     end
+  ensure
+    Oj.default_options = orig
   end
 
   def test_mimic_json_load_ignores_default_mode

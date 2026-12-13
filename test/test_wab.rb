@@ -347,6 +347,7 @@ class WabJuice < Minitest::Test
   end
 
   def test_wab_load_ignores_default_mode
+    orig = Oj.default_options
     Oj.default_options = { :mode => :strict }
     assert_equal(1, Oj.wab_load('+1'))
     assert_equal(1, Oj.wab_load('1.'))
@@ -355,6 +356,8 @@ class WabJuice < Minitest::Test
     assert_equal(1, Oj.wab_load('01'))
     assert_nil(Oj.wab_load(''))
     assert_raises(Oj::ParseError) { Oj.wab_load('"\x41"') }
+  ensure
+    Oj.default_options = orig
   end
 
   def dump_and_load(obj, trace=false)

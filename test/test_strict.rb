@@ -895,12 +895,15 @@ class StrictJuice < Minitest::Test
   end
 
   def test_strict_load_ignores_default_mode
+    orig = Oj.default_options
     [:object, :null, :compat, :wab, :custom, :rails].each do |mode|
       Oj.default_options = { :mode => mode }
       assert_raises(Oj::ParseError, "strict_load('+1') with default mode #{mode}") { Oj.strict_load('+1') }
       assert_raises(Oj::ParseError, "strict_load('1.') with default mode #{mode}") { Oj.strict_load('1.') }
       assert_raises(Oj::ParseError, "strict_load('\"\\x41\"') with default mode #{mode}") { Oj.strict_load('"\x41"') }
     end
+  ensure
+    Oj.default_options = orig
   end
 
   def test_strict_load_preserves_error_with_empty_string_false
