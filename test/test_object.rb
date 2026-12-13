@@ -1690,7 +1690,9 @@ class ObjectJuice < Minitest::Test
     Oj.default_options = { :mode => :compat }
     assert_equal(1, Oj.object_load('01'))
     assert_nil(Oj.object_load(''))
-    assert_raises(Oj::ParseError) { Oj.object_load('"\x41"') }
+    assert_instance_of(Float, Oj.object_load('0.12345678901234567890'))
+    assert_raises(EncodingError) { Oj.object_load('"\x41"') }
+    assert_raises(Oj::ParseError) { Oj.object_load('"\x41"', :mode => :object) }
   ensure
     Oj.default_options = orig
   end

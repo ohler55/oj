@@ -355,7 +355,9 @@ class WabJuice < Minitest::Test
     Oj.default_options = { :mode => :compat }
     assert_equal(1, Oj.wab_load('01'))
     assert_nil(Oj.wab_load(''))
-    assert_raises(Oj::ParseError) { Oj.wab_load('"\x41"') }
+    assert_instance_of(Float, Oj.wab_load('0.12345678901234567890'))
+    assert_raises(EncodingError) { Oj.wab_load('"\x41"') }
+    assert_raises(Oj::ParseError) { Oj.wab_load('"\x41"', :mode => :wab) }
   ensure
     Oj.default_options = orig
   end
