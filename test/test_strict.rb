@@ -898,10 +898,15 @@ class StrictJuice < Minitest::Test
     orig = Oj.default_options
     [:object, :null, :compat, :wab, :custom, :rails].each do |mode|
       Oj.default_options = { :mode => mode }
-      assert_raises(Oj::ParseError, "strict_load('+1') with default mode #{mode}") { Oj.strict_load('+1') }
-      assert_raises(Oj::ParseError, "strict_load('1.') with default mode #{mode}") { Oj.strict_load('1.') }
-      assert_raises(Oj::ParseError, "strict_load('\"\\x41\"') with default mode #{mode}") { Oj.strict_load('"\x41"') }
+      err_class = (mode == :compat || mode == :rails) ? EncodingError : Oj::ParseError
+      assert_raises(err_class, "strict_load('+1') with default mode #{mode}") { Oj.strict_load('+1') }
+      assert_raises(err_class, "strict_load('1.') with default mode #{mode}") { Oj.strict_load('1.') }
+      assert_raises(err_class, "strict_load('\"\\x41\"') with default mode #{mode}") { Oj.strict_load('"\x41"') }
     end
+
+    Oj.default_options = { :mode => :compat }
+    assert_instance_of(Float, Oj.strict_load('0.12345678901234567890'))
+    assert_raises(Oj::ParseError) { Oj.strict_load('+1', :mode => :strict) }
   ensure
     Oj.default_options = orig
   end

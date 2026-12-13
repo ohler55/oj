@@ -269,7 +269,7 @@ static void read_escaped_str(ParseInfo pi) {
                 // The json gem claims this is not an error despite the
                 // ECMA-404 indicating it is not valid. A control character
                 // after the backslash is still an error, as it is in the gem.
-                if (CompatMode == pi->options.mode) {
+                if (CompatMode == parse_mode(pi)) {
                     if ('\0' == c) {
                         oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "quoted string not terminated");
                         return;
@@ -288,7 +288,7 @@ static void read_escaped_str(ParseInfo pi) {
                 oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "invalid escaped character");
                 return;
             }
-        } else if ((unsigned char)c < 0x20 && (StrictMode == pi->options.mode || CompatMode == pi->options.mode)) {
+        } else if ((unsigned char)c < 0x20 && (StrictMode == parse_mode(pi) || CompatMode == parse_mode(pi))) {
             oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "invalid control character in string");
             return;
         } else {
@@ -359,7 +359,7 @@ static void read_str(ParseInfo pi) {
             read_escaped_str(pi);
             reader_release(&pi->rd);
             return;
-        } else if ((unsigned char)c < 0x20 && (StrictMode == pi->options.mode || CompatMode == pi->options.mode)) {
+        } else if ((unsigned char)c < 0x20 && (StrictMode == parse_mode(pi) || CompatMode == parse_mode(pi))) {
             oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "invalid control character in string");
             return;
         }
@@ -480,7 +480,7 @@ static void read_num(ParseInfo pi) {
         }
         // RFC 8259 requires at least one digit and no leading zeros in the
         // integer part. Only strict and compat mode enforce that.
-        if (StrictMode == pi->options.mode || CompatMode == pi->options.mode) {
+        if (StrictMode == parse_mode(pi) || CompatMode == parse_mode(pi)) {
             if (0 == int_len || (1 < int_len && '0' == int_first)) {
                 oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "not a number");
                 return;
@@ -490,7 +490,7 @@ static void read_num(ParseInfo pi) {
             c = reader_get(&pi->rd);
             // A trailing . is not a valid decimal but if encountered allow it
             // except when mimicking the JSON gem or in strict mode.
-            if (CompatMode == pi->options.mode || StrictMode == pi->options.mode) {
+            if (CompatMode == parse_mode(pi) || StrictMode == parse_mode(pi)) {
                 if (c < '0' || '9' < c) {
                     oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "not a number");
                     return;
@@ -540,8 +540,7 @@ static void read_num(ParseInfo pi) {
             }
         }
         ni.len = pi->rd.tail - pi->rd.str;
-        if (0 != c ||
-            ((StrictMode == pi->options.mode || CompatMode == pi->options.mode) && '\0' == *(pi->rd.tail - 1))) {
+        if (0 != c || ((StrictMode == parse_mode(pi) || CompatMode == parse_mode(pi)) && '\0' == *(pi->rd.tail - 1))) {
             reader_backup(&pi->rd);
         }
     }
@@ -700,7 +699,7 @@ void oj_sparse2(ParseInfo pi) {
         }
         // A form feed is not whitespace according to RFC 8259. Only strict and
         // compat mode reject it.
-        c = reader_next_non_white(&pi->rd, !(StrictMode == pi->options.mode || CompatMode == pi->options.mode));
+        c = reader_next_non_white(&pi->rd, !(StrictMode == parse_mode(pi) || CompatMode == parse_mode(pi)));
         if (!first && '\0' != c) {
             oj_set_error_at(pi,
                             oj_parse_error_class,
@@ -717,7 +716,7 @@ void oj_sparse2(ParseInfo pi) {
         case ',': comma(pi); break;
         case '"': read_str(pi); break;
         case '+':
-            if (CompatMode == pi->options.mode || StrictMode == pi->options.mode) {
+            if (CompatMode == parse_mode(pi) || StrictMode == parse_mode(pi)) {
                 oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "unexpected character");
                 return;
             }
@@ -805,7 +804,7 @@ void oj_sparse2(ParseInfo pi) {
             // reader_get() only advances past a NUL that is part of the input.
             // At the end of the input it returns NUL without advancing. Only
             // strict and compat mode reject a NUL inside the input.
-            if ((StrictMode == pi->options.mode || CompatMode == pi->options.mode) && pi->rd.head < pi->rd.tail &&
+            if ((StrictMode == parse_mode(pi) || CompatMode == parse_mode(pi)) && pi->rd.head < pi->rd.tail &&
                 '\0' == *(pi->rd.tail - 1)) {
                 oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "unexpected character");
             }
@@ -871,16 +870,23 @@ oj_pi_sparse(int argc, VALUE *argv, ParseInfo pi, int fd) {
         } else {
             rb_raise(rb_eTypeError, "Nil is not a valid JSON source.");
         }
-    } else if (CompatMode == pi->options.mode && T_STRING == rb_type(input) && No == pi->options.nilnil &&
+    } else if (CompatMode == parse_mode(pi) && T_STRING == rb_type(input) && No == pi->options.nilnil &&
                0 == RSTRING_LEN(input)) {
-        rb_raise(oj_json_parser_error_class, "An empty string is not a valid JSON string.");
+        VALUE err_clas = (CompatMode == pi->options.mode || RailsMode == pi->options.mode)
+                             ? oj_json_parser_error_class
+                             : oj_parse_error_class;
+
+        if (Qnil != pi->err_class) {
+            err_clas = pi->err_class;
+        }
+        rb_raise(err_clas, "An empty string is not a valid JSON string.");
     }
     if (rb_block_given_p()) {
         pi->proc = Qnil;
     } else {
         pi->proc = Qundef;
     }
-    oj_reader_init(&pi->rd, input, fd, CompatMode == pi->options.mode);
+    oj_reader_init(&pi->rd, input, fd, CompatMode == parse_mode(pi));
     pi->json = 0;  // indicates reader is in use
 
     if (Yes == pi->options.circular) {
@@ -900,7 +906,7 @@ oj_pi_sparse(int argc, VALUE *argv, ParseInfo pi, int fd) {
     pi->esc_buf = &esc_buf;
     rb_protect(protect_parse, (VALUE)pi, &line);
     if ((0 == line || RTEST(rb_obj_is_kind_of(rb_errinfo(), oj_parse_error_class))) && !err_has(&pi->err) &&
-        Qundef == pi->stack.head->val && stack_empty(&pi->stack) && !empty_ok(&pi->options)) {
+        Qundef == pi->stack.head->val && stack_empty(&pi->stack) && !empty_ok(pi)) {
         if (!pi->json_load || No == pi->options.nilnil || No == pi->options.empty_string || 0 < pi->rd.pos) {
             oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "Empty input");
         }

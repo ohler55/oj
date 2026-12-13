@@ -1295,23 +1295,65 @@ class CompatJuice < Minitest::Test
       end
     end
 
-    [:object, :strict, :null, :wab, :custom, :rails].each do |mode|
+    [:object, :strict, :null, :wab, :custom, :rails, :compat].each do |mode|
       Oj.default_options = { :mode => mode }
       assert_equal('x41', Oj.compat_load('"\x41"'), "default mode #{mode}")
       assert_equal('x41', Oj.load('"\x41"', :mode => :compat), "default mode #{mode}")
 
-      err = assert_raises(EncodingError, "compat_load('01') with default mode #{mode}") { Oj.compat_load('01') }
+      str_err_class = (mode == :compat || mode == :rails) ? EncodingError : Oj::ParseError
+      stream_err_class = (mode == :compat) ? EncodingError : Oj::ParseError
+
+      err = assert_raises(str_err_class, "compat_load('01') with default mode #{mode}") { Oj.compat_load('01') }
       assert_match(/not a number/, err.message)
       refute_match(/Empty input/, err.message)
+      if mode == :compat || mode == :rails
+        assert_match(/ in '01/, err.message)
+      else
+        refute_match(/ in '/, err.message)
+      end
 
       err2 = assert_raises(EncodingError, "load('01', mode: :compat) with default mode #{mode}") { Oj.load('01', :mode => :compat) }
       assert_match(/not a number/, err2.message)
       refute_match(/Empty input/, err2.message)
+      assert_match(/ in '01/, err2.message)
 
-      stream_err = assert_raises(EncodingError, "compat_load(io '01') with default mode #{mode}") { Oj.compat_load(reader_class.new('01')) }
+      stream_err = assert_raises(stream_err_class, "compat_load(io '01') with default mode #{mode}") { Oj.compat_load(reader_class.new('01')) }
       assert_match(/not a number/, stream_err.message)
       refute_match(/Empty input/, stream_err.message)
     end
+  ensure
+    Oj.default_options = orig
+  end
+
+  def test_compat_load_preserves_default_error_and_numeric_semantics
+    orig = Oj.default_options
+    reader_class = Class.new do
+      def initialize(json)
+        @io = StringIO.new(json)
+      end
+
+      def read(*args)
+        @io.read(*args)
+      end
+    end
+
+    Oj.default_options = { :mode => :object, :bigdecimal_load => :bigdecimal }
+    assert_instance_of(BigDecimal, Oj.compat_load('1.23'))
+    assert_instance_of(BigDecimal, Oj.compat_load(reader_class.new('1.23')))
+    assert_instance_of(Float, Oj.load('1.23', :mode => :compat))
+    assert_instance_of(Float, Oj.compat_load('1.23', :mode => :compat))
+
+    Oj.default_options = { :mode => :object, :bigdecimal_load => :auto }
+    assert_instance_of(BigDecimal, Oj.compat_load('0.12345678901234567890'))
+    assert_instance_of(Float, Oj.load('0.12345678901234567890', :mode => :compat))
+
+    secret_json = '{"secret":"hunter2",bad}'
+    err = assert_raises(Oj::ParseError) { Oj.compat_load(secret_json) }
+    refute_includes(err.message, 'hunter2')
+
+    err_compat = assert_raises(EncodingError) { Oj.compat_load('01', :mode => :compat) }
+    assert_match(/not a number/, err_compat.message)
+    assert_match(/ in '01/, err_compat.message)
   ensure
     Oj.default_options = orig
   end

@@ -198,10 +198,10 @@ static VALUE strict_parse_mode(int argc, VALUE *argv, VALUE self, Mode mode) {
     struct _parseInfo pi;
 
     parse_info_init(&pi);
-    pi.options      = oj_default_options;
-    pi.options.mode = mode;
-    pi.handler      = Qnil;
-    pi.err_class    = Qnil;
+    pi.options    = oj_default_options;
+    pi.parse_mode = mode;
+    pi.handler    = Qnil;
+    pi.err_class  = Qnil;
     oj_set_strict_callbacks(&pi);
 
     if (T_STRING == rb_type(*argv)) {
@@ -226,10 +226,10 @@ oj_strict_parse_cstr(int argc, VALUE *argv, char *json, size_t len) {
     struct _parseInfo pi;
 
     parse_info_init(&pi);
-    pi.options      = oj_default_options;
-    pi.options.mode = StrictMode;
-    pi.handler      = Qnil;
-    pi.err_class    = Qnil;
+    pi.options    = oj_default_options;
+    pi.parse_mode = StrictMode;
+    pi.handler    = Qnil;
+    pi.err_class  = Qnil;
     oj_set_strict_callbacks(&pi);
 
     return oj_pi_parse(argc, argv, &pi, json, len, true);

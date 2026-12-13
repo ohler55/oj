@@ -221,7 +221,7 @@ static VALUE compat_parse_mode(int argc, VALUE *argv, VALUE self, Mode mode) {
 
     parse_info_init(&pi);
     pi.options              = oj_default_options;
-    pi.options.mode         = mode;
+    pi.parse_mode           = mode;
     pi.handler              = Qnil;
     pi.err_class            = Qnil;
     pi.max_depth            = 0;
@@ -254,6 +254,7 @@ oj_compat_load(int argc, VALUE *argv, VALUE self) {
     parse_info_init(&pi);
     pi.options              = oj_default_options;
     pi.options.mode         = CompatMode;
+    pi.parse_mode           = CompatMode;
     pi.handler              = Qnil;
     pi.err_class            = Qnil;
     pi.max_depth            = 0;
@@ -276,7 +277,7 @@ oj_compat_parse_cstr(int argc, VALUE *argv, char *json, size_t len) {
 
     parse_info_init(&pi);
     pi.options           = oj_default_options;
-    pi.options.mode      = CompatMode;
+    pi.parse_mode        = CompatMode;
     pi.handler           = Qnil;
     pi.err_class         = Qnil;
     pi.max_depth         = 0;
