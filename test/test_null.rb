@@ -207,7 +207,7 @@ class NullJuice < Minitest::Test
   end
 
   def test_hash_escaped_key
-    json = %{{"a\nb":true,"c\td":false}}
+    json = %{{"a\\nb":true,"c\\td":false}}
     obj = Oj.strict_load(json)
     assert_equal({"a\nb" => true, "c\td" => false}, obj)
   end
@@ -392,6 +392,12 @@ class NullJuice < Minitest::Test
         assert_equal(obj, Oj.load(Oj.dump(obj, mode: :null, indent: "\t" * 8), mode: :strict))
       end
     end
+  end
+
+  def test_null_default_mode_vs_strict_load
+    assert_equal(1, Oj.load('+1'))
+    assert_equal(1, Oj.load('+1', :mode => :null))
+    assert_raises(Oj::ParseError) { Oj.strict_load('+1') }
   end
 
   def dump_and_load(obj, trace=false)
