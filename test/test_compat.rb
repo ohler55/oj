@@ -1330,6 +1330,11 @@ class CompatJuice < Minitest::Test
         puts e.class.name
         puts e.message
       end
+      begin
+        JSON.load('1e')
+      rescue JSON::ParserError => e
+        puts e.class.name
+      end
     RUBY
     assert_predicate(status, :success?, err)
     lines = out.lines(chomp: true)
@@ -1337,6 +1342,32 @@ class CompatJuice < Minitest::Test
     assert_equal('JSON::ParserError', lines[1])
     assert_match(/not a number/, lines[2])
     refute_match(/Empty input/, lines[2])
+    assert_equal('JSON::ParserError', lines[3])
+  end
+
+  def test_compat_load_does_not_swallow_exceptions
+    custom_error = Class.new(StandardError)
+    interrupt_reader = Class.new do
+      def read(*)
+        raise Interrupt, 'interrupted'
+      end
+    end
+    custom_reader = Class.new do
+      define_method(:read) do |*|
+        raise custom_error, 'reader boom'
+      end
+    end
+    boom_hash = Class.new do
+      define_method(:initialize) do |*|
+        raise custom_error, 'hash boom'
+      end
+    end
+
+    assert_raises(Interrupt) { Oj.compat_load(interrupt_reader.new) }
+    assert_raises(Interrupt) { Oj.load(interrupt_reader.new, :mode => :compat) }
+    assert_raises(custom_error) { Oj.compat_load(custom_reader.new) }
+    assert_raises(custom_error) { Oj.compat_load('{}', :hash_class => boom_hash) }
+    assert_raises(custom_error) { Oj.load('{}', :mode => :compat, :hash_class => boom_hash) }
   end
 
   def dump_and_load(obj, trace=false)

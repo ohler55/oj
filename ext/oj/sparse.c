@@ -899,7 +899,8 @@ oj_pi_sparse(int argc, VALUE *argv, ParseInfo pi, int fd) {
     buf_init(&esc_buf);
     pi->esc_buf = &esc_buf;
     rb_protect(protect_parse, (VALUE)pi, &line);
-    if (!err_has(&pi->err) && Qundef == pi->stack.head->val && stack_empty(&pi->stack) && !empty_ok(&pi->options)) {
+    if ((0 == line || RTEST(rb_obj_is_kind_of(rb_errinfo(), oj_parse_error_class))) && !err_has(&pi->err) &&
+        Qundef == pi->stack.head->val && stack_empty(&pi->stack) && !empty_ok(&pi->options)) {
         oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "Empty input");
     }
     result                  = stack_head_val(&pi->stack);
