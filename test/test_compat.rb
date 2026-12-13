@@ -1345,6 +1345,35 @@ class CompatJuice < Minitest::Test
     assert_equal('JSON::ParserError', lines[3])
   end
 
+  def test_mimic_json_load_empty_stream
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY)
+      require 'stringio'
+      require 'oj'
+      Oj.mimic_JSON
+      p JSON.load(StringIO.new(''))
+      Oj.default_options = { :mode => :object }
+      p JSON.load(StringIO.new(''))
+      begin
+        JSON.load(StringIO.new('   '))
+      rescue JSON::ParserError => e
+        puts e.class.name
+      end
+      begin
+        JSON.load(StringIO.new(''), nil, :allow_blank => false)
+      rescue JSON::ParserError => e
+        puts e.class.name
+      end
+    RUBY
+    assert_predicate(status, :success?, err)
+    lines = out.lines(chomp: true)
+    assert_equal('nil', lines[0])
+    assert_equal('nil', lines[1])
+    assert_equal('JSON::ParserError', lines[2])
+    assert_equal('JSON::ParserError', lines[3])
+  end
+
   def test_compat_load_does_not_swallow_exceptions
     custom_error = Class.new(StandardError)
     interrupt_reader = Class.new do
