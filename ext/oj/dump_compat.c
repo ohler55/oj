@@ -724,10 +724,46 @@ static void dump_obj(VALUE obj, int depth, Out out, bool as_ok) {
     oj_dump_obj_to_s(obj, out);
 }
 
+static VALUE class_to_json_owner(VALUE obj) {
+    static ID owner_id = 0;
+
+    if (0 == owner_id) {
+        owner_id = rb_intern("owner");
+    }
+    return rb_funcall(rb_obj_method(obj, ID2SYM(oj_to_json_id)), owner_id, 0);
+}
+
+static VALUE class_to_json_no_owner(VALUE obj, VALUE err) {
+    return Qnil;
+}
+
+// The json gem, ActiveSupport and Oj.mimic_JSON add a to_json for every
+// object to Object or to a module in its ancestors. For a class or module
+// that generic to_json gives nothing better than the name, so it is only
+// called when Ruby finds a to_json somewhere else, such as on the class
+// itself, a superclass, an extended or prepended module, Class or Module.
+// The answer for the last class is kept for the rest of the dump.
+static bool class_has_own_to_json(VALUE obj, Out out) {
+    VALUE owner;
+    bool  own = false;
+
+    if (obj == out->to_json_class) {
+        return out->to_json_class_own;
+    }
+    if (rb_respond_to(obj, oj_to_json_id)) {
+        owner = rb_rescue2(class_to_json_owner, obj, class_to_json_no_owner, Qnil, rb_eNameError, (VALUE)0);
+        own   = Qnil == owner || Qtrue != rb_class_inherited_p(rb_cObject, owner);
+    }
+    out->to_json_class     = obj;
+    out->to_json_class_own = own;
+
+    return own;
+}
+
 // A Class or Module has to_json called only with use_to_json, so nested
 // classes are still dumped as their names by default.
 static void dump_class(VALUE obj, int depth, Out out, bool as_ok) {
-    if (as_ok && Yes == out->opts->to_json && rb_respond_to(obj, oj_to_json_id)) {
+    if (as_ok && Yes == out->opts->to_json && class_has_own_to_json(obj, out)) {
         dump_to_json(obj, out);
         return;
     }

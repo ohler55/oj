@@ -73,6 +73,7 @@ void oj_str_writer_init(StrWriter sw, int buf_size) {
     sw->out.omit_nil   = oj_default_options.dump_opts.omit_nil;
     // oj_str_writer_init does not call oj_out_init, so clear this here too.
     sw->out.key_filter_off = false;
+    sw->out.to_json_class  = Qundef;
 }
 
 void oj_str_writer_push_key(StrWriter sw, const char *key) {
@@ -166,7 +167,8 @@ void oj_str_writer_push_value(StrWriter sw, VALUE val, const char *key) {
         oj_cache8_delete(out->circ_cache);
         out->circ_cache = NULL;
     }
-    out->circ_cnt = 0;
+    out->circ_cnt      = 0;
+    out->to_json_class = Qundef;
     switch (out->opts->mode) {
     case StrictMode: oj_dump_strict_val(val, sw->depth, out); break;
     case NullMode: oj_dump_null_val(val, sw->depth, out); break;

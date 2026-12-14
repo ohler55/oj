@@ -201,6 +201,8 @@ typedef struct _out {
     int       argc;
     VALUE    *argv;
     ROptTable ropts;
+    VALUE     to_json_class;      // compat: last class or module checked for its own to_json, or Qundef
+    bool      to_json_class_own;  // compat: to_json_class has a to_json of its own
 } *Out;
 
 typedef struct _strWriter {

@@ -947,6 +947,86 @@ class CompatJuice < Minitest::Test
     assert_equal('ArgumentError', out)
   end
 
+  # The json gem adds a to_json to Object. A class or module without a to_json
+  # of its own is dumped as its name by Oj, so the Oj options still apply.
+  def test_class_to_json_with_json_gem
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~'RUBY')
+      require 'json'
+      require 'oj'
+      Object.const_set("\u00C9cole", Class.new)
+      class Plain; end
+      class RaisingToS
+        def self.to_s
+          raise 'to_s called'
+        end
+      end
+      class Own
+        def self.to_json(*_a)
+          '"Own.to_json"'
+        end
+      end
+      class Sub < Own; end
+      module Ext
+        def to_json(*_a)
+          '"Ext#to_json"'
+        end
+      end
+      class Extended
+        extend Ext
+      end
+      class Prepended
+        singleton_class.prepend(Ext)
+      end
+      opts = { mode: :compat, use_to_json: true }
+      ecole = Object.const_get("\u00C9cole")
+      lines = []
+      lines << Oj.dump([ecole], **opts, escape_mode: :ascii)
+      w = Oj::StringWriter.new(**opts, escape_mode: :ascii)
+      w.push_value(ecole)
+      lines << w.to_s.strip
+      lines << Oj.dump({ 'a' => Plain }, **opts, only: [:a], except: [:b])
+      lines << Oj.dump([RaisingToS], **opts)
+      lines << Oj.dump([Plain, Plain, Own, Own, Sub, Extended, Prepended], **opts)
+      class Module
+        def to_json(*_a)
+          '"Module#to_json"'
+        end
+      end
+      lines << Oj.dump([Plain], **opts)
+      print lines.join("\n")
+    RUBY
+    assert_predicate(status, :success?, err)
+    assert_equal(['["\u00c9cole"]',
+                  '"\u00c9cole"',
+                  '{"a":"Plain"}',
+                  '["RaisingToS"]',
+                  '["Plain","Plain","Own.to_json","Own.to_json","Own.to_json","Ext#to_json","Ext#to_json"]',
+                  '["Module#to_json"]'], out.split("\n"))
+  end
+
+  def test_mimic_class_to_json
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~'RUBY')
+      require 'oj'
+      Oj.mimic_JSON
+      Object.const_set("\u00C9cole", Class.new)
+      class Plain; end
+      class Klass
+        def self.to_json(*_a)
+          '"Klass.to_json"'
+        end
+      end
+      print [Oj.dump([Object.const_get("\u00C9cole")], ascii_only: true),
+             JSON.dump(Klass),
+             JSON.generate([Klass, Plain])].join("\n")
+    RUBY
+    assert_predicate(status, :success?, err)
+    assert_equal(['["\u00c9cole"]', '"Klass.to_json"', '["Klass.to_json","Plain"]'], out.split("\n"))
+  end
+
   # On Windows a String key of :match_string becomes a regexp that only oj
   # refers to, also while a writer parses its options. GC.stress in a new
   # process reuses the slot of a collected regexp at once, unlike a large heap.
