@@ -724,6 +724,16 @@ static void dump_obj(VALUE obj, int depth, Out out, bool as_ok) {
     oj_dump_obj_to_s(obj, out);
 }
 
+// A Class or Module has to_json called only with use_to_json, so nested
+// classes are still dumped as their names by default.
+static void dump_class(VALUE obj, int depth, Out out, bool as_ok) {
+    if (as_ok && Yes == out->opts->to_json && rb_respond_to(obj, oj_to_json_id)) {
+        dump_to_json(obj, out);
+        return;
+    }
+    oj_dump_class(obj, depth, out, as_ok);
+}
+
 static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
     VALUE clas = rb_obj_class(obj);
 
@@ -840,8 +850,8 @@ static void dump_bignum(VALUE obj, int depth, Out out, bool as_ok) {
 static DumpFunc compat_funcs[] = {
     NULL,            // RUBY_T_NONE   = 0x00,
     dump_obj,        // RUBY_T_OBJECT = 0x01,
-    oj_dump_class,   // RUBY_T_CLASS  = 0x02,
-    oj_dump_class,   // RUBY_T_MODULE = 0x03,
+    dump_class,      // RUBY_T_CLASS  = 0x02,
+    dump_class,      // RUBY_T_MODULE = 0x03,
     dump_float,      // RUBY_T_FLOAT  = 0x04,
     oj_dump_str,     // RUBY_T_STRING = 0x05,
     dump_obj,        // RUBY_T_REGEXP = 0x06,

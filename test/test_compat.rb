@@ -68,6 +68,18 @@ class CompatJuice < Minitest::Test
     end
   end # Rex
 
+  class ClassJson
+    def self.to_json(*_a)
+      %|"ClassJson.to_json"|
+    end
+  end # ClassJson
+
+  module ModuleJson
+    def self.to_json(*_a)
+      %|"ModuleJson.to_json"|
+    end
+  end # ModuleJson
+
   class Stringy
 
     def to_s
@@ -370,6 +382,17 @@ class CompatJuice < Minitest::Test
   def test_module
     json = Oj.dump(One::Two, :mode => :compat)
     assert_equal(%{"CompatJuice::One::Two"}, json)
+  end
+
+  def test_class_to_json
+    assert_equal(%|"ClassJson.to_json"|, Oj.dump(ClassJson, :mode => :compat, :use_to_json => true))
+    assert_equal(%|"ModuleJson.to_json"|, Oj.dump(ModuleJson, :mode => :compat, :use_to_json => true))
+    assert_equal(%|["ClassJson.to_json"]|, Oj.dump([ClassJson], :mode => :compat, :use_to_json => true))
+    assert_equal(%|{"a":"ClassJson.to_json"}|, Oj.dump({ 'a' => ClassJson }, :mode => :compat, :use_to_json => true))
+    # Without use_to_json a class is dumped as its name, inside an Array or Hash too.
+    assert_equal(%|"CompatJuice::ClassJson"|, Oj.dump(ClassJson, :mode => :compat, :use_to_json => false))
+    assert_equal(%|["CompatJuice::ClassJson"]|, Oj.dump([ClassJson], :mode => :compat, :use_to_json => false))
+    assert_equal(%|{"a":"CompatJuice::ModuleJson"}|, Oj.dump({ 'a' => ModuleJson }, :mode => :compat, :use_to_json => false))
   end
 
   # Hash
