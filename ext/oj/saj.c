@@ -5,6 +5,7 @@
 #include <sys/resource.h> /* for getrlimit() on linux */
 #endif
 #include <math.h>
+#include <ruby/util.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -283,12 +284,12 @@ static void read_str(ParseInfo pi, const char *key) {
 
 static void read_num(ParseInfo pi, const char *key) {
     char   *start = pi->s;
+    char   *dot   = NULL;
     int64_t n     = 0;
     long    a     = 0;
     long    div   = 1;
     long    e     = 0;
     int     neg   = 0;
-    int     eneg  = 0;
     int     big   = 0;
 
     if ('-' == *pi->s) {
@@ -328,6 +329,9 @@ static void read_num(ParseInfo pi, const char *key) {
     }
     if ('.' == *pi->s) {
         pi->s++;
+        if (*pi->s < '0' || '9' < *pi->s) {
+            dot = pi->s - 1;
+        }
         for (; '0' <= *pi->s && *pi->s <= '9'; pi->s++) {
             a = a * 10 + (*pi->s - '0');
             div *= 10;
@@ -338,10 +342,7 @@ static void read_num(ParseInfo pi, const char *key) {
     }
     if ('e' == *pi->s || 'E' == *pi->s) {
         pi->s++;
-        if ('-' == *pi->s) {
-            pi->s++;
-            eneg = 1;
-        } else if ('+' == *pi->s) {
+        if ('-' == *pi->s || '+' == *pi->s) {
             pi->s++;
         }
         for (; '0' <= *pi->s && *pi->s <= '9'; pi->s++) {
@@ -378,24 +379,34 @@ static void read_num(ParseInfo pi, const char *key) {
                 call_add_value(pi->handler, rb_funcall(rb_cObject, oj_bigdecimal_id, 1, rb_str_new2(start)), key);
             }
             *pi->s = c;
-        } else {
-            double d = (double)n + (double)a / (double)div;
+        } else if (pi->has_add_value) {
+            // Let strtod() convert the text so the result is the double
+            // nearest to the decimal value. Adding the integer and fraction
+            // parts as doubles can be off by one unit in the last place.
+            char   c = *pi->s;
+            char  *s = start;
+            char  *end;
+            double d;
 
-            if (neg) {
-                d = -d;
+            if (NULL != dot) {
+                // A '.' with no digits after it, as in "1.e5". Before Ruby
+                // 3.4, ruby_strtod() stops at such a '.' and drops the
+                // exponent, so remove the '.' by moving the text before it
+                // one place to the right, and put it back after the call.
+                memmove(start + 1, start, dot - start);
+                s = start + 1;
             }
-            if (1 < big) {
-                e += big - 1;
+            *pi->s = '\0';
+            d      = strtod(s, &end);
+            *pi->s = c;
+            if (NULL != dot) {
+                memmove(start, start + 1, dot - start);
+                *dot = '.';
             }
-            if (0 != e) {
-                if (eneg) {
-                    e = -e;
-                }
-                d *= pow(10.0, e);
+            if (end == s && neg) {
+                d = -0.0;
             }
-            if (pi->has_add_value) {
-                call_add_value(pi->handler, rb_float_new(d), key);
-            }
+            call_add_value(pi->handler, rb_float_new(d), key);
         }
     }
 }
