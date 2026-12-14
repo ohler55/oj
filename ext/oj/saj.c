@@ -284,6 +284,7 @@ static void read_str(ParseInfo pi, const char *key) {
 
 static void read_num(ParseInfo pi, const char *key) {
     char   *start = pi->s;
+    char   *dot   = NULL;
     int64_t n     = 0;
     long    a     = 0;
     long    div   = 1;
@@ -328,6 +329,9 @@ static void read_num(ParseInfo pi, const char *key) {
     }
     if ('.' == *pi->s) {
         pi->s++;
+        if (*pi->s < '0' || '9' < *pi->s) {
+            dot = pi->s - 1;
+        }
         for (; '0' <= *pi->s && *pi->s <= '9'; pi->s++) {
             a = a * 10 + (*pi->s - '0');
             div *= 10;
@@ -380,13 +384,26 @@ static void read_num(ParseInfo pi, const char *key) {
             // nearest to the decimal value. Adding the integer and fraction
             // parts as doubles can be off by one unit in the last place.
             char   c = *pi->s;
+            char  *s = start;
             char  *end;
             double d;
 
+            if (NULL != dot) {
+                // A '.' with no digits after it, as in "1.e5". Before Ruby
+                // 3.4, ruby_strtod() stops at such a '.' and drops the
+                // exponent, so remove the '.' by moving the text before it
+                // one place to the right, and put it back after the call.
+                memmove(start + 1, start, dot - start);
+                s = start + 1;
+            }
             *pi->s = '\0';
-            d      = strtod(start, &end);
+            d      = strtod(s, &end);
             *pi->s = c;
-            if (end == start && neg) {
+            if (NULL != dot) {
+                memmove(start, start + 1, dot - start);
+                *dot = '.';
+            }
+            if (end == s && neg) {
                 d = -0.0;
             }
             call_add_value(pi->handler, rb_float_new(d), key);
