@@ -31,6 +31,7 @@ static void stream_writer_mark(void *ptr) {
         StreamWriter sw = (StreamWriter)ptr;
 
         oj_options_mark(&sw->sw.opts);
+        rb_gc_mark(sw->sw.out.to_json_class);
         // The writer can be the only reference to the stream as in
         // Oj::StreamWriter.new(StringIO.new) so it must be marked.
         if (Qnil != sw->stream) {

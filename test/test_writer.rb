@@ -6,6 +6,7 @@ $LOAD_PATH << __dir__
 require 'helper'
 require 'open3'
 require 'weakref'
+require 'objspace'
 
 class OjWriter < Minitest::Test
 
@@ -26,6 +27,25 @@ class OjWriter < Minitest::Test
     def to_json(*)
       @writer.push_value([9])
       '"again"'
+    end
+  end
+
+  # Records whether the writer still holds a GC reference to an object while
+  # push_value is running.
+  class WriterReachProbe
+    attr_reader :reachable
+
+    def initialize(target)
+      @target = target
+    end
+
+    def watch(writer)
+      @writer = writer
+    end
+
+    def to_json(*)
+      @reachable = ObjectSpace.reachable_objects_from(@writer).include?(@target)
+      '1'
     end
   end
 
@@ -732,5 +752,26 @@ class OjWriter < Minitest::Test
       w.pop()
       stdin.close
     end
+  end
+
+  # The writers cache the last class or module checked for its own to_json.
+  # They must mark it, or GC can free it during push_value and give its
+  # address to a new class or module that then gets the cached answer.
+  def test_string_writer_marks_to_json_class
+    first = Module.new
+    probe = WriterReachProbe.new(first)
+    w = Oj::StringWriter.new(:mode => :compat, :use_to_json => true, :indent => 0)
+    probe.watch(w)
+    w.push_value([first, probe])
+    assert(probe.reachable)
+  end
+
+  def test_stream_writer_marks_to_json_class
+    first = Module.new
+    probe = WriterReachProbe.new(first)
+    w = Oj::StreamWriter.new(StringIO.new, :mode => :compat, :use_to_json => true, :indent => 0)
+    probe.watch(w)
+    w.push_value([first, probe])
+    assert(probe.reachable)
   end
 end # OjWriter

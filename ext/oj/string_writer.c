@@ -260,6 +260,9 @@ static void string_writer_free(void *ptr) {
 static void string_writer_mark(void *ptr) {
     if (NULL != ptr) {
         oj_options_mark(&((StrWriter)ptr)->opts);
+        // The class cached by dump_class in compat mode is compared by
+        // address, so it must stay alive while the writer holds it.
+        rb_gc_mark(((StrWriter)ptr)->out.to_json_class);
     }
 }
 
