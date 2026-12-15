@@ -1551,6 +1551,7 @@ void oj_out_init(Out out) {
     out->allocated      = false;
     out->key_filter_off = false;
     out->circ_cache     = NULL;
+    out->to_json_class  = Qundef;
 }
 
 void oj_out_free(Out out) {
