@@ -758,6 +758,7 @@ class OjWriter < Minitest::Test
   # They must mark it, or GC can free it during push_value and give its
   # address to a new class or module that then gets the cached answer.
   def test_string_writer_marks_to_json_class
+    skip 'TruffleRuby omits the cached module from reachable_objects_from' if 'truffleruby' == RUBY_ENGINE
     first = Module.new
     probe = WriterReachProbe.new(first)
     w = Oj::StringWriter.new(:mode => :compat, :use_to_json => true, :indent => 0)
@@ -767,6 +768,7 @@ class OjWriter < Minitest::Test
   end
 
   def test_stream_writer_marks_to_json_class
+    skip 'TruffleRuby omits the cached module from reachable_objects_from' if 'truffleruby' == RUBY_ENGINE
     first = Module.new
     probe = WriterReachProbe.new(first)
     w = Oj::StreamWriter.new(StringIO.new, :mode => :compat, :use_to_json => true, :indent => 0)
