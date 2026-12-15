@@ -445,13 +445,12 @@ static void read_num(ParseInfo pi) {
         }
         ni.infinity = 1;
     } else {
-        int  dec_cnt = 0;
-        bool zero1   = false;
+        int  dec_cnt   = 0;
+        int  int_len   = 0;
+        char int_first = c;
 
         for (; '0' <= c && c <= '9'; c = reader_get(&pi->rd)) {
-            if (0 == ni.i && '0' == c) {
-                zero1 = true;
-            }
+            int_len++;
             if (0 < ni.i) {
                 dec_cnt++;
             }
@@ -460,17 +459,18 @@ static void read_num(ParseInfo pi) {
             } else {
                 int d = (c - '0');
 
-                if (0 < d) {
-                    if (zero1 && CompatMode == pi->options.mode) {
-                        oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "not a number");
-                        return;
-                    }
-                    zero1 = false;
-                }
                 ni.i = ni.i * 10 + d;
                 if (INT64_MAX <= ni.i || DEC_MAX < dec_cnt) {
                     ni.big = 1;
                 }
+            }
+        }
+        // RFC 8259 requires at least one digit and no leading zeros in the
+        // integer part. Only strict and compat mode enforce that.
+        if (StrictMode == pi->options.mode || CompatMode == pi->options.mode) {
+            if (0 == int_len || (1 < int_len && '0' == int_first)) {
+                oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "not a number");
+                return;
             }
         }
         if ('.' == c) {
