@@ -62,8 +62,8 @@ static void skip_comment(ParseInfo pi) {
             switch (*pi->cur) {
             case '\n':
             case '\r':
-            case '\f':
             case '\0': return;
+            case '\f': pi->cur++; return;
             default: break;
             }
         }
@@ -1009,12 +1009,12 @@ void oj_parse2(ParseInfo pi) {
             }
             break;
         case '\0':
-            pi->cur--;
             // A NUL before the end of the input is not the end of the
             // document. Only strict and compat mode reject it.
-            if (pi->cur < pi->end && (StrictMode == pi->options.mode || CompatMode == pi->options.mode)) {
+            if (pi->cur <= pi->end && (StrictMode == pi->options.mode || CompatMode == pi->options.mode)) {
                 oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "unexpected character");
             }
+            pi->cur--;
             return;
         default: oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "unexpected character"); return;
         }

@@ -837,6 +837,84 @@ class CompatJuice < Minitest::Test
     assert_equal(123, Oj.load(StringIO.new('123'), mode: :compat))
   end
 
+  def test_nul_inside_document
+    ["123\0 ", "[1\0]", "[1\0,2]"].each do |json|
+      assert_raises(EncodingError, "#{json.inspect}") {
+        Oj.load(json, mode: :compat)
+      }
+      assert_raises(EncodingError, "#{json.inspect} from an IO") {
+        Oj.load(StringIO.new(json), mode: :compat)
+      }
+    end
+  end
+
+  def test_nul_from_pipe_and_file
+    ["123\0", "123\0 ", "[1\0]", "[1]\0"].each do |json|
+      IO.pipe do |r, w|
+        w.write(json)
+        w.close
+        assert_raises(EncodingError, "#{json.inspect} from a pipe") {
+          Oj.load(r, mode: :compat)
+        }
+      end
+      Tempfile.create('oj_nul') do |f|
+        f.binmode
+        f.write(json)
+        f.close
+        assert_raises(EncodingError, "#{json.inspect} from a file") {
+          Oj.load_file(f.path, mode: :compat)
+        }
+      end
+    end
+    IO.pipe do |r, w|
+      w.write('[1,2]')
+      w.close
+      assert_equal([1, 2], Oj.load(r, mode: :compat))
+    end
+  end
+
+  def test_form_feed_ends_line_comment
+    json = "[1, // c\f2]"
+    assert_equal([1, 2], Oj.load(json, mode: :compat))
+    assert_equal([1, 2], Oj.load(StringIO.new(json), mode: :compat))
+  end
+
+  def test_nul_error_column
+    err = assert_raises(EncodingError) { Oj.load("[1]\0", mode: :compat) }
+    assert_match(/\(after \) at line 1, column 4\b/, err.message)
+    err = assert_raises(EncodingError) { Oj.load(StringIO.new("[1]\0"), mode: :compat) }
+    assert_match(/\(after \) at line 1, column 4\b/, err.message)
+  end
+
+  def test_form_feed_and_nul_in_other_modes
+    assert_equal([1], Oj.load("[1\f]", mode: :object))
+    assert_equal([1], Oj.load(StringIO.new("[1\f]"), mode: :object))
+    assert_equal([1], Oj.load("[1]\0", mode: :object))
+    assert_equal([1], Oj.load(StringIO.new("[1]\0"), mode: :object))
+  end
+
+  def test_io_returning_empty_string_at_eof
+    reader = Class.new do
+      def initialize(str)
+        @io = StringIO.new(str)
+      end
+
+      def read(len)
+        @io.read(len) || ''
+      end
+    end
+    partial = Class.new(reader) do
+      undef_method :read
+
+      def readpartial(len)
+        @io.read(len) || ''
+      end
+    end
+    assert_equal([1], Oj.load(reader.new('[1]'), mode: :compat))
+    assert_equal([1], Oj.load(partial.new('[1]'), mode: :compat))
+    assert_raises(EncodingError) { Oj.load(reader.new("[1]\0"), mode: :compat) }
+  end
+
   def test_unescaped_control_characters
     (1..0x1f).each do |ord|
       long = "#{'x' * 21}#{ord.chr}#{'y' * 21}"

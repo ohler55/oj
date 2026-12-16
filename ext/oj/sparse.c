@@ -526,7 +526,8 @@ static void read_num(ParseInfo pi) {
             }
         }
         ni.len = pi->rd.tail - pi->rd.str;
-        if (0 != c) {
+        if (0 != c ||
+            ((StrictMode == pi->options.mode || CompatMode == pi->options.mode) && '\0' == *(pi->rd.tail - 1))) {
             reader_backup(&pi->rd);
         }
     }
