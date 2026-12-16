@@ -24,6 +24,16 @@ else
       GC.verify_compaction_references(double_heap: true, toward: :empty)
     end
   end
+
+  Test::Unit.at_exit do
+    if defined?(GC.verify_compaction_references) == 'method' && RbConfig::CONFIG['host_os'] !~ /(mingw|mswin)/
+      if Gem::Version.new(RUBY_VERSION) >= Gem::Version.new('3.2.0')
+        GC.verify_compaction_references(expand_heap: true, toward: :empty)
+      else
+        GC.verify_compaction_references(double_heap: true, toward: :empty)
+      end
+    end
+  end
 end
 
 NaN = JSON::NaN if defined?(JSON::NaN)
