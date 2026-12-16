@@ -524,6 +524,21 @@ class StrictJuice < Minitest::Test
     }
   end
 
+  def test_invalid_integer_part
+    %w(-01 01 00 -00 012 -012 - -e5 -.5 .5).each do |num|
+      [num, "[#{num}]", %{{"a":#{num}}}, " #{num}"].each do |json|
+        assert_raises(Oj::ParseError, "#{json.inspect}") {
+          Oj.load(json, mode: :strict)
+        }
+        assert_raises(Oj::ParseError, "#{json.inspect} from an IO") {
+          Oj.load(StringIO.new(json), mode: :strict)
+        }
+      end
+    end
+    assert_equal([0, -0, 0.5, -0.5, 10, 0.0, 105.0, -3], Oj.load('[0,-0,0.5,-0.5,10,0e0,1.05e2,-3]', mode: :strict))
+    assert_equal([0, 10], Oj.load(StringIO.new('[0,10]'), mode: :strict))
+  end
+
   def test_unescaped_control_characters
     (1..0x1f).each do |ord|
       long = "#{'x' * 21}#{ord.chr}#{'y' * 21}"

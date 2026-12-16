@@ -796,6 +796,21 @@ class CompatJuice < Minitest::Test
     assert_equal([1, 2], Oj.load(s, :mode => :compat))
   end
 
+  def test_invalid_integer_part
+    %w(-01 01 00 -00 012 -012 - -e5 -.5 .5).each do |num|
+      [num, "[#{num}]", %{{"a":#{num}}}, " #{num}"].each do |json|
+        assert_raises(EncodingError, "#{json.inspect}") {
+          Oj.load(json, mode: :compat)
+        }
+        assert_raises(EncodingError, "#{json.inspect} from an IO") {
+          Oj.load(StringIO.new(json), mode: :compat)
+        }
+      end
+    end
+    assert_equal([0, -0, 0.5, -0.5, 10, 0.0, 105.0, -3], Oj.load('[0,-0,0.5,-0.5,10,0e0,1.05e2,-3]', mode: :compat))
+    assert_equal([0, 10], Oj.load(StringIO.new('[0,10]'), mode: :compat))
+  end
+
   def test_unescaped_control_characters
     (1..0x1f).each do |ord|
       long = "#{'x' * 21}#{ord.chr}#{'y' * 21}"
