@@ -777,7 +777,8 @@ class Juice < Minitest::Test
   end
 
   def test_empty_string_true
-    result = Oj.load(gen_whitespaced_string, :empty_string => true, mode: :strict)
+    # A form feed is not JSON whitespace and is rejected in strict mode.
+    result = Oj.load(gen_whitespaced_string.delete("\f"), :empty_string => true, mode: :strict)
     assert_nil(result)
   end
 

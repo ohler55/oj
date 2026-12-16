@@ -70,16 +70,20 @@ static inline void reader_release(Reader reader) {
 /* Starts by reading a character so it is safe to use with an empty or
  * compacted buffer.
  */
-static inline char reader_next_non_white(Reader reader) {
+static inline char reader_next_non_white(Reader reader, bool formfeed) {
     char c;
 
     while ('\0' != (c = reader_get(reader))) {
         switch (c) {
         case ' ':
         case '\t':
-        case '\f':
         case '\n':
         case '\r': break;
+        case '\f':
+            if (!formfeed) {
+                return c;
+            }
+            break;
         default: return c;
         }
     }

@@ -683,7 +683,9 @@ void oj_sparse2(ParseInfo pi) {
             pi->err_class = err_clas;
             return;
         }
-        c = reader_next_non_white(&pi->rd);
+        // A form feed is not whitespace according to RFC 8259. Only strict and
+        // compat mode reject it.
+        c = reader_next_non_white(&pi->rd, !(StrictMode == pi->options.mode || CompatMode == pi->options.mode));
         if (!first && '\0' != c) {
             oj_set_error_at(pi,
                             oj_parse_error_class,
@@ -784,7 +786,15 @@ void oj_sparse2(ParseInfo pi) {
             }
             break;
         case '/': skip_comment(pi); break;
-        case '\0': return;
+        case '\0':
+            // reader_get() only advances past a NUL that is part of the input.
+            // At the end of the input it returns NUL without advancing. Only
+            // strict and compat mode reject a NUL inside the input.
+            if ((StrictMode == pi->options.mode || CompatMode == pi->options.mode) && pi->rd.head < pi->rd.tail &&
+                '\0' == *(pi->rd.tail - 1)) {
+                oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "unexpected character");
+            }
+            return;
         default:
             oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "unexpected character '%c' [0x%02x]", c, c);
             return;

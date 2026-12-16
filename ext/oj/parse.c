@@ -31,9 +31,15 @@ static void next_non_white(ParseInfo pi) {
         switch (*pi->cur) {
         case ' ':
         case '\t':
-        case '\f':
         case '\n':
         case '\r': break;
+        case '\f':
+            // A form feed is not whitespace according to RFC 8259. Only
+            // strict and compat mode reject it.
+            if (StrictMode == pi->options.mode || CompatMode == pi->options.mode) {
+                return;
+            }
+            break;
         default: return;
         }
     }
@@ -1002,7 +1008,14 @@ void oj_parse2(ParseInfo pi) {
                 continue;
             }
             break;
-        case '\0': pi->cur--; return;
+        case '\0':
+            pi->cur--;
+            // A NUL before the end of the input is not the end of the
+            // document. Only strict and compat mode reject it.
+            if (pi->cur < pi->end && (StrictMode == pi->options.mode || CompatMode == pi->options.mode)) {
+                oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "unexpected character");
+            }
+            return;
         default: oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "unexpected character"); return;
         }
         if (RB_UNLIKELY(err_has(&pi->err))) {

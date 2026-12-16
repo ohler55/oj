@@ -811,6 +811,32 @@ class CompatJuice < Minitest::Test
     assert_equal([0, 10], Oj.load(StringIO.new('[0,10]'), mode: :compat))
   end
 
+  def test_form_feed_is_not_whitespace
+    ["\f1", "1\f", "[\f1]", "[1\f]", "[1\f,2]", %{{\f"a":1}}, %{{"a"\f:1}}, %{{"a":\f1}}, %{{"a":1\f}}].each do |json|
+      assert_raises(EncodingError, "#{json.inspect}") {
+        Oj.load(json, mode: :compat)
+      }
+      assert_raises(EncodingError, "#{json.inspect} from an IO") {
+        Oj.load(StringIO.new(json), mode: :compat)
+      }
+    end
+    assert_equal([1, 2], Oj.load(" [\t1,\r\n2 ] ", mode: :compat))
+    assert_equal([1, 2], Oj.load(StringIO.new(" [\t1,\r\n2 ] "), mode: :compat))
+  end
+
+  def test_nul_after_document
+    ["123\0", "[1]\0", %{{"a":1}\0}, %{"a"\0}, "true\0", "[1]\0 [2]", "\0 1", "1\0\0"].each do |json|
+      assert_raises(EncodingError, "#{json.inspect}") {
+        Oj.load(json, mode: :compat)
+      }
+      assert_raises(EncodingError, "#{json.inspect} from an IO") {
+        Oj.load(StringIO.new(json), mode: :compat)
+      }
+    end
+    assert_equal(123, Oj.load('123', mode: :compat))
+    assert_equal(123, Oj.load(StringIO.new('123'), mode: :compat))
+  end
+
   def test_unescaped_control_characters
     (1..0x1f).each do |ord|
       long = "#{'x' * 21}#{ord.chr}#{'y' * 21}"
