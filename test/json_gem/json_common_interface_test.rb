@@ -130,7 +130,11 @@ class JSONCommonInterfaceTest < Test::Unit::TestCase
     assert_equal too_deep, JSON.dump(eval(too_deep))
     assert_kind_of String, Marshal.dump(eval(too_deep))
     if RUBY_ENGINE != 'truffleruby'
-      assert_raise(ArgumentError) { JSON.dump(eval(too_deep), 100) }
+      # The json gem before 3.0 turns the JSON::NestingError into an
+      # ArgumentError. json 3.0 raises JSON::NestingError, and so does
+      # Oj.mimic_JSON since Oj 3.16.0.
+      json2 = REAL_JSON_GEM && Gem::Version.new(JSON::VERSION) < Gem::Version.new('3.0.0')
+      assert_raise(json2 ? ArgumentError : JSON::NestingError) { JSON.dump(eval(too_deep), 100) }
       assert_raise(ArgumentError) { Marshal.dump(eval(too_deep), 100) }
     end
     assert_equal too_deep, JSON.dump(eval(too_deep), 101)
