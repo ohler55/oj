@@ -168,6 +168,9 @@ static VALUE partial_io_cb(VALUE rbuf) {
     }
     str = StringValuePtr(rstr);
     cnt = RSTRING_LEN(rstr);
+    if (0 == cnt) {
+        return Qfalse;
+    }
     if (cnt > (size_t)(reader->end - reader->tail)) {
         // A misbehaving IO returned more than the requested number of bytes.
         // Copying it in with strcpy() would overflow the reader buffer.
@@ -194,6 +197,9 @@ static VALUE io_cb(VALUE rbuf) {
     }
     str = StringValuePtr(rstr);
     cnt = RSTRING_LEN(rstr);
+    if (0 == cnt) {
+        return Qfalse;
+    }
     if (cnt > (size_t)(reader->end - reader->tail)) {
         // A misbehaving IO returned more than the requested number of bytes.
         // Copying it in with strcpy() would overflow the reader buffer.
