@@ -271,7 +271,11 @@ static void read_escaped_str(ParseInfo pi) {
                 // after the backslash is still an error, as it is in the gem.
                 if (CompatMode == pi->options.mode) {
                     if ((unsigned char)c < 0x20) {
-                        oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "invalid control character in string");
+                        oj_set_error_at(pi,
+                                        oj_parse_error_class,
+                                        __FILE__,
+                                        __LINE__,
+                                        "invalid control character in string");
                         return;
                     }
                     buf_append(buf, c);
