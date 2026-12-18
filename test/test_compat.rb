@@ -811,6 +811,35 @@ class CompatJuice < Minitest::Test
     assert_equal([0, 10], Oj.load(StringIO.new('[0,10]'), mode: :compat))
   end
 
+  def test_invalid_sign_and_fraction
+    %w(+1 ++1234 +0 -+1 1. -2. 0.e1 2.e3 2.e+3 2.e-3 1.E5).each do |num|
+      [num, "[#{num}]", %{{"a":#{num}}}, " #{num}"].each do |json|
+        assert_raises(EncodingError, "#{json.inspect}") {
+          Oj.load(json, mode: :compat)
+        }
+        assert_raises(EncodingError, "#{json.inspect} from an IO") {
+          Oj.load(StringIO.new(json), mode: :compat)
+        }
+      end
+    end
+    Tempfile.create('oj_number') do |f|
+      f.write('[+1]')
+      f.flush
+      assert_raises(EncodingError) {
+        Oj.load_file(f.path, mode: :compat)
+      }
+      f.truncate(0)
+      f.rewind
+      f.write('[1.]')
+      f.flush
+      assert_raises(EncodingError) {
+        Oj.load_file(f.path, mode: :compat)
+      }
+    end
+    assert_equal([1.5, 20.0, -0.25, 2000.0, 0.02], Oj.load('[1.5,2.0e1,-0.25,2.0e3,2e-2]', mode: :compat))
+    assert_equal([1.5, 20.0, 2000.0], Oj.load(StringIO.new('[1.5,2.0e1,2.0e3]'), mode: :compat))
+  end
+
   def test_form_feed_is_not_whitespace
     ["\f1", "1\f", "[\f1]", "[1\f]", "[1\f,2]", %{{\f"a":1}}, %{{"a"\f:1}}, %{{"a":\f1}}, %{{"a":1\f}}].each do |json|
       assert_raises(EncodingError, "#{json.inspect}") {

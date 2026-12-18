@@ -476,10 +476,11 @@ static void read_num(ParseInfo pi) {
         if ('.' == c) {
             c = reader_get(&pi->rd);
             // A trailing . is not a valid decimal but if encountered allow it
-            // except when mimicking the JSON gem.
-            if (CompatMode == pi->options.mode) {
+            // except when mimicking the JSON gem or in strict mode.
+            if (CompatMode == pi->options.mode || StrictMode == pi->options.mode) {
                 if (c < '0' || '9' < c) {
                     oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "not a number");
+                    return;
                 }
             }
             for (; '0' <= c && c <= '9'; c = reader_get(&pi->rd)) {
@@ -703,7 +704,7 @@ void oj_sparse2(ParseInfo pi) {
         case ',': comma(pi); break;
         case '"': read_str(pi); break;
         case '+':
-            if (CompatMode == pi->options.mode) {
+            if (CompatMode == pi->options.mode || StrictMode == pi->options.mode) {
                 oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "unexpected character");
                 return;
             }
