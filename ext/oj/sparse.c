@@ -267,8 +267,21 @@ static void read_escaped_str(ParseInfo pi) {
                 break;
             default:
                 // The json gem claims this is not an error despite the
-                // ECMA-404 indicating it is not valid.
+                // ECMA-404 indicating it is not valid. A control character
+                // after the backslash is still an error, as it is in the gem.
                 if (CompatMode == pi->options.mode) {
+                    if ('\0' == c) {
+                        oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "quoted string not terminated");
+                        return;
+                    }
+                    if ((unsigned char)c < 0x20) {
+                        oj_set_error_at(pi,
+                                        oj_parse_error_class,
+                                        __FILE__,
+                                        __LINE__,
+                                        "invalid control character in string");
+                        return;
+                    }
                     buf_append(buf, c);
                     break;
                 }

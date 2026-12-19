@@ -961,6 +961,34 @@ class CompatJuice < Minitest::Test
     assert_equal(["a\u0001\tb"], Oj.load('["a\\u0001\\tb"]', mode: :compat))
   end
 
+  # The json gem lets a backslash escape any other character but a control
+  # character, so "\x" is "x" while a backslash followed by a tab is an error.
+  def test_backslash_before_control_character
+    (0..0x1f).each do |ord|
+      long = "#{'x' * 21}\\#{ord.chr}#{'y' * 21}"
+      [%{["\\#{ord.chr}"]}, %{["a\\#{ord.chr}b"]}, %{["\\n#{long}"]}, %{{"a\\#{ord.chr}":1}}, %{{"k":"\\#{ord.chr}"}}].each do |json|
+        assert_raises(EncodingError, "0x#{ord.to_s(16)} in #{json.inspect}") {
+          Oj.load(json, mode: :compat)
+        }
+        assert_raises(EncodingError, "0x#{ord.to_s(16)} in #{json.inspect} from an IO") {
+          Oj.load(StringIO.new(json), mode: :compat)
+        }
+      end
+    end
+    Tempfile.create('backslash_ctrl') do |f|
+      f.write(%{["\\\t"]})
+      f.flush
+      assert_raises(EncodingError) { Oj.load_file(f.path, mode: :compat) }
+    end
+    ['["\\ "]', '["\\x41"]', '["\\a"]', '["\\U1234"]', '["\\\'"]', "[\"\\\u00e9\"]", "[\"\\\u{1F300}\"]"].each do |json|
+      expected = json[3..-3]
+      assert_equal([expected], Oj.load(json, mode: :compat), json)
+      assert_equal([expected], Oj.load(StringIO.new(json), mode: :compat), "#{json} from an IO")
+    end
+    error = assert_raises(EncodingError) { Oj.load(StringIO.new('["a\\'), mode: :compat) }
+    assert_includes(error.message, 'not terminated')
+  end
+
   def test_parse_large_string
     error = assert_raises() { Oj.load(%|{"a":"aaaaaaaaaa\0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}|) }
     assert_includes(error.message, 'NULL byte in string')
