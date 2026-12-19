@@ -365,6 +365,15 @@ class Juice < Minitest::Test
     assert_equal([[{'a'=>1}, 0, 7], [[1, 2], 7, 6], [[3, 4], 13, 5], [{'b'=>2}, 18, 8]], results)
   end
 
+  # Leaving the block early used to segfault on Ruby 4.1.
+  def test_leave_load_block_early
+    [-> { '[1] [2]' }, -> { StringIO.new('[1] [2]') }].each do |input|
+      assert_equal([:left, [1]], Oj.load(input.call, :mode => :object) { |x| break [:left, x] })
+      assert_equal([:left, [1]], catch(:done) { Oj.load(input.call, :mode => :object) { |x| throw(:done, [:left, x]) } })
+      assert_equal([:left, [1]], -> { Oj.load(input.call, :mode => :object) { |x| return [:left, x] } }.call)
+    end
+  end
+
   def test_multiple_json_no_callback
     json = %{{"a":1}
 [1,2][3,4]

@@ -1380,7 +1380,7 @@ oj_pi_parse(int argc, VALUE *argv, ParseInfo pi, char *json, size_t len, int yie
         VALUE err_class = oj_parse_error_class;
 
         if (0 != line) {
-            VALUE ec = rb_obj_class(rb_errinfo());
+            VALUE ec = rb_obj_class(raised_error(line));
 
             if (rb_eArgError != ec && 0 != ec) {
                 err_class = ec;
