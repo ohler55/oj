@@ -980,11 +980,13 @@ class CompatJuice < Minitest::Test
       f.flush
       assert_raises(EncodingError) { Oj.load_file(f.path, mode: :compat) }
     end
-    ['["\\x41"]', '["\\a"]', '["\\U1234"]', '["\\\'"]', "[\"\\\u00e9\"]", "[\"\\\u{1F300}\"]"].each do |json|
+    ['["\\ "]', '["\\x41"]', '["\\a"]', '["\\U1234"]', '["\\\'"]', "[\"\\\u00e9\"]", "[\"\\\u{1F300}\"]"].each do |json|
       expected = json[3..-3]
       assert_equal([expected], Oj.load(json, mode: :compat), json)
       assert_equal([expected], Oj.load(StringIO.new(json), mode: :compat), "#{json} from an IO")
     end
+    error = assert_raises(EncodingError) { Oj.load(StringIO.new('["a\\'), mode: :compat) }
+    assert_includes(error.message, 'not terminated')
   end
 
   def test_parse_large_string
