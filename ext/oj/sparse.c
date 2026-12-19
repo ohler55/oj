@@ -885,9 +885,8 @@ oj_pi_sparse(int argc, VALUE *argv, ParseInfo pi, int fd) {
         }
     } else if (CompatMode == parse_mode(pi) && T_STRING == rb_type(input) && No == pi->options.nilnil &&
                0 == RSTRING_LEN(input)) {
-        VALUE err_clas = (CompatMode == pi->options.mode || RailsMode == pi->options.mode)
-                             ? oj_json_parser_error_class
-                             : oj_parse_error_class;
+        VALUE err_clas = (CompatMode == pi->options.mode || RailsMode == pi->options.mode) ? oj_json_parser_error_class
+                                                                                           : oj_parse_error_class;
 
         if (Qnil != pi->err_class) {
             err_clas = pi->err_class;
