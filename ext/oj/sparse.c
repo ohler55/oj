@@ -919,7 +919,8 @@ oj_pi_sparse(int argc, VALUE *argv, ParseInfo pi, int fd) {
     rb_protect(protect_parse, (VALUE)pi, &line);
     if ((0 == line || oj_parse_error_class == rb_obj_class(raised_error(line))) && !err_has(&pi->err) &&
         Qundef == pi->stack.head->val && stack_empty(&pi->stack) && !empty_ok(pi)) {
-        if (!pi->json_load || No == pi->options.nilnil || No == pi->options.empty_string || 0 < pi->rd.pos) {
+        if (!pi->json_load || No == pi->options.nilnil || No == pi->options.empty_string || 0 < pi->rd.pos ||
+            pi->rd.read_failed) {
             oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "Empty input");
         }
     }

@@ -1441,6 +1441,50 @@ class CompatJuice < Minitest::Test
     assert_equal(['JSON::ParserError false'] * 4, out.lines(chomp: true))
   end
 
+  def test_mimic_json_load_read_failure_raises_parser_error
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY)
+      require 'tempfile'
+      require 'oj'
+      Oj.mimic_JSON
+
+      Tempfile.create('oj') do |t|
+        p File.open(t.path, 'r') { |f| JSON.load(f) }
+        begin
+          File.open(t.path, 'w') { |f| JSON.load(f) }
+        rescue JSON::ParserError => e
+          puts e.class.name
+        end
+      end
+
+      empty_reader = Class.new { def read(*); nil; end }
+      p JSON.load(empty_reader.new)
+
+      eof_reader = Class.new { def readpartial(*); raise EOFError; end }
+      p JSON.load(eof_reader.new)
+
+      bad_reader = Class.new { def read(*); raise TypeError, 'boom'; end }
+      begin
+        JSON.load(bad_reader.new)
+      rescue JSON::ParserError => e
+        puts e.class.name
+      end
+
+      bad_partial_reader = Class.new { def readpartial(*); raise TypeError, 'boom'; end }
+      begin
+        JSON.load(bad_partial_reader.new)
+      rescue JSON::ParserError => e
+        puts e.class.name
+      end
+    RUBY
+    assert_predicate(status, :success?, err)
+    assert_equal(
+      ['nil', 'JSON::ParserError', 'nil', 'nil', 'JSON::ParserError', 'JSON::ParserError'],
+      out.lines(chomp: true)
+    )
+  end
+
   def test_sparse_bom_error_message_valid_utf8
     err = assert_raises(EncodingError) { Oj.compat_load(StringIO.new("\xEF\xBB\xBF{}")) }
     assert(err.message.valid_encoding?, "expected valid encoding, got #{err.message.inspect}")
