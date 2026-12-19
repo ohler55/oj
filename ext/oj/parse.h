@@ -144,4 +144,12 @@ static inline bool empty_ok(Options options) {
     return Yes == options->empty_string;
 }
 
+// Returns the exception raised inside rb_protect(), or nil. After break, return,
+// or throw rb_errinfo() is an internal object that must not be used.
+static inline VALUE raised_error(int line) {
+    VALUE err = rb_errinfo();
+
+    return (0 != line && RB_TYPE_P(err, T_OBJECT)) ? err : Qnil;
+}
+
 #endif /* OJ_PARSE_H */

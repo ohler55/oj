@@ -913,7 +913,7 @@ oj_pi_sparse(int argc, VALUE *argv, ParseInfo pi, int fd) {
         VALUE err_class = oj_parse_error_class;
 
         if (0 != line) {
-            VALUE ec = rb_obj_class(rb_errinfo());
+            VALUE ec = rb_obj_class(raised_error(line));
 
             if (rb_eIOError != ec) {
                 goto CLEANUP;
