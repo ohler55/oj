@@ -1421,6 +1421,26 @@ class CompatJuice < Minitest::Test
     assert_equal('JSON::ParserError', lines[3])
   end
 
+  def test_mimic_json_load_safe_raises_parser_error
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY)
+      require 'stringio'
+      require 'oj'
+      Oj.mimic_JSON
+      Oj.default_options = { :safe => true }
+      ['oops', '[01]', '1e', StringIO.new('oops')].each do |src|
+        begin
+          JSON.load(src)
+        rescue JSON::ParserError => e
+          puts [e.class.name, e.message.include?(" in '")].join(' ')
+        end
+      end
+    RUBY
+    assert_predicate(status, :success?, err)
+    assert_equal(['JSON::ParserError false'] * 4, out.lines(chomp: true))
+  end
+
   def test_sparse_bom_error_message_valid_utf8
     err = assert_raises(EncodingError) { Oj.compat_load(StringIO.new("\xEF\xBB\xBF{}")) }
     assert(err.message.valid_encoding?, "expected valid encoding, got #{err.message.inspect}")

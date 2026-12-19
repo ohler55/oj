@@ -988,6 +988,8 @@ CLEANUP:
         rb_set_errinfo(Qnil);
         if (Qnil != pi->err_class && 0 != pi->err_class) {
             pi->err.clas = pi->err_class;
+        } else if (pi->json_load && oj_parse_error_class == pi->err.clas) {
+            pi->err.clas = oj_json_parser_error_class;
         }
         if (CompatMode == pi->options.mode && Yes != pi->options.safe) {
             // The json gem requires the error message be UTF-8 encoded. In
