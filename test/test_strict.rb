@@ -894,6 +894,33 @@ class StrictJuice < Minitest::Test
     }
   end
 
+  def test_strict_load_ignores_default_mode
+    orig = Oj.default_options
+    [:object, :null, :compat, :wab, :custom, :rails].each do |mode|
+      Oj.default_options = { :mode => mode }
+      err_class = (mode == :compat || mode == :rails) ? EncodingError : Oj::ParseError
+      assert_raises(err_class, "strict_load('+1') with default mode #{mode}") { Oj.strict_load('+1') }
+      assert_raises(err_class, "strict_load('1.') with default mode #{mode}") { Oj.strict_load('1.') }
+      assert_raises(err_class, "strict_load('\"\\x41\"') with default mode #{mode}") { Oj.strict_load('"\x41"') }
+    end
+
+    Oj.default_options = { :mode => :compat }
+    assert_instance_of(Float, Oj.strict_load('0.12345678901234567890'))
+    assert_raises(Oj::ParseError) { Oj.strict_load('+1', :mode => :strict) }
+  ensure
+    Oj.default_options = orig
+  end
+
+  def test_strict_load_preserves_error_with_empty_string_false
+    err = assert_raises(Oj::ParseError) { Oj.strict_load('+1', :empty_string => false) }
+    assert_match(/not a number/, err.message)
+    refute_match(/Empty input/, err.message)
+
+    err2 = assert_raises(Oj::ParseError) { Oj.load('+1', :mode => :strict, :empty_string => false) }
+    assert_match(/not a number/, err2.message)
+    refute_match(/Empty input/, err2.message)
+  end
+
   def dump_and_load(obj, trace=false)
     json = Oj.dump(obj, :indent => 2)
     puts json if trace

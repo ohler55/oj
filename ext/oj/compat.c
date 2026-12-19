@@ -216,12 +216,12 @@ void oj_set_compat_callbacks(ParseInfo pi) {
     pi->array_append_num   = array_append_num;
 }
 
-VALUE
-oj_compat_parse(int argc, VALUE *argv, VALUE self) {
+static VALUE compat_parse_mode(int argc, VALUE *argv, VALUE self, Mode mode) {
     struct _parseInfo pi;
 
     parse_info_init(&pi);
     pi.options              = oj_default_options;
+    pi.parse_mode           = mode;
     pi.handler              = Qnil;
     pi.err_class            = Qnil;
     pi.max_depth            = 0;
@@ -238,17 +238,30 @@ oj_compat_parse(int argc, VALUE *argv, VALUE self) {
 }
 
 VALUE
+oj_compat_parse(int argc, VALUE *argv, VALUE self) {
+    return compat_parse_mode(argc, argv, self, CompatMode);
+}
+
+VALUE
+oj_rails_parse(int argc, VALUE *argv, VALUE self) {
+    return compat_parse_mode(argc, argv, self, RailsMode);
+}
+
+VALUE
 oj_compat_load(int argc, VALUE *argv, VALUE self) {
     struct _parseInfo pi;
 
     parse_info_init(&pi);
     pi.options              = oj_default_options;
+    pi.options.mode         = CompatMode;
+    pi.parse_mode           = CompatMode;
     pi.handler              = Qnil;
     pi.err_class            = Qnil;
     pi.max_depth            = 0;
     pi.options.allow_nan    = Yes;
     pi.options.nilnil       = Yes;
     pi.options.empty_string = Yes;
+    pi.json_load            = true;
     oj_set_compat_callbacks(&pi);
 
     if (T_STRING == rb_type(*argv)) {
@@ -264,6 +277,7 @@ oj_compat_parse_cstr(int argc, VALUE *argv, char *json, size_t len) {
 
     parse_info_init(&pi);
     pi.options           = oj_default_options;
+    pi.parse_mode        = CompatMode;
     pi.handler           = Qnil;
     pi.err_class         = Qnil;
     pi.max_depth         = 0;

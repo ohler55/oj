@@ -1255,6 +1255,194 @@ class CompatJuice < Minitest::Test
     assert_equal(expected.join, out)
   end
 
+  def test_compat_load_ignores_default_mode
+    orig = Oj.default_options
+    reader_class = Class.new do
+      def initialize(json)
+        @io = StringIO.new(json)
+      end
+
+      def read(*args)
+        @io.read(*args)
+      end
+    end
+
+    [:object, :strict, :null, :wab, :custom, :rails, :compat].each do |mode|
+      Oj.default_options = { :mode => mode }
+      assert_equal('x41', Oj.compat_load('"\x41"'), "default mode #{mode}")
+      assert_equal('x41', Oj.load('"\x41"', :mode => :compat), "default mode #{mode}")
+
+      str_err_class = (mode == :compat || mode == :rails) ? EncodingError : Oj::ParseError
+      stream_err_class = (mode == :compat) ? EncodingError : Oj::ParseError
+
+      err = assert_raises(str_err_class, "compat_load('01') with default mode #{mode}") { Oj.compat_load('01') }
+      assert_match(/not a number/, err.message)
+      refute_match(/Empty input/, err.message)
+      if mode == :compat || mode == :rails
+        assert_match(/ in '01/, err.message)
+      else
+        refute_match(/ in '/, err.message)
+      end
+
+      err2 = assert_raises(EncodingError, "load('01', mode: :compat) with default mode #{mode}") { Oj.load('01', :mode => :compat) }
+      assert_match(/not a number/, err2.message)
+      refute_match(/Empty input/, err2.message)
+      assert_match(/ in '01/, err2.message)
+
+      stream_err = assert_raises(stream_err_class, "compat_load(io '01') with default mode #{mode}") { Oj.compat_load(reader_class.new('01')) }
+      assert_match(/not a number/, stream_err.message)
+      refute_match(/Empty input/, stream_err.message)
+
+      trunc_err = assert_raises(stream_err_class, "compat_load(io '{\"a\":1') with default mode #{mode}") { Oj.compat_load(reader_class.new('{"a":1')) }
+      assert_match(/Hash\/Object not terminated/, trunc_err.message)
+      refute_match(/Empty input/, trunc_err.message)
+    end
+  ensure
+    Oj.default_options = orig
+  end
+
+  def test_compat_load_preserves_default_error_and_numeric_semantics
+    orig = Oj.default_options
+    reader_class = Class.new do
+      def initialize(json)
+        @io = StringIO.new(json)
+      end
+
+      def read(*args)
+        @io.read(*args)
+      end
+    end
+
+    Oj.default_options = { :mode => :object, :bigdecimal_load => :bigdecimal }
+    assert_instance_of(BigDecimal, Oj.compat_load('1.23'))
+    assert_instance_of(BigDecimal, Oj.compat_load(reader_class.new('1.23')))
+    assert_instance_of(Float, Oj.load('1.23', :mode => :compat))
+    assert_instance_of(Float, Oj.compat_load('1.23', :mode => :compat))
+
+    Oj.default_options = { :mode => :object, :bigdecimal_load => :auto }
+    assert_instance_of(BigDecimal, Oj.compat_load('0.12345678901234567890'))
+    assert_instance_of(Float, Oj.load('0.12345678901234567890', :mode => :compat))
+
+    secret_json = '{"secret":"hunter2",bad}'
+    err = assert_raises(Oj::ParseError) { Oj.compat_load(secret_json) }
+    refute_includes(err.message, 'hunter2')
+
+    err_compat = assert_raises(EncodingError) { Oj.compat_load('01', :mode => :compat) }
+    assert_match(/not a number/, err_compat.message)
+    assert_match(/ in '01/, err_compat.message)
+  ensure
+    Oj.default_options = orig
+  end
+
+  def test_mimic_json_load_ignores_default_mode
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY)
+      require 'oj'
+      Oj.mimic_JSON
+      Oj.default_options = { :mode => :object }
+      puts JSON.load('"\\x41"')
+      begin
+        JSON.load('01')
+      rescue JSON::ParserError => e
+        puts e.class.name
+        puts e.message
+      end
+      begin
+        JSON.load('1e')
+      rescue JSON::ParserError => e
+        puts e.class.name
+      end
+    RUBY
+    assert_predicate(status, :success?, err)
+    lines = out.lines(chomp: true)
+    assert_equal('x41', lines[0])
+    assert_equal('JSON::ParserError', lines[1])
+    assert_match(/not a number/, lines[2])
+    refute_match(/Empty input/, lines[2])
+    assert_equal('JSON::ParserError', lines[3])
+  end
+
+  def test_mimic_json_load_empty_stream
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY)
+      require 'stringio'
+      require 'oj'
+      Oj.mimic_JSON
+      p JSON.load(StringIO.new(''))
+      Oj.default_options = { :mode => :object }
+      p JSON.load(StringIO.new(''))
+      begin
+        JSON.load(StringIO.new('   '))
+      rescue JSON::ParserError => e
+        puts e.class.name
+      end
+      begin
+        JSON.load(StringIO.new(''), nil, :allow_blank => false)
+      rescue JSON::ParserError => e
+        puts e.class.name
+      end
+    RUBY
+    assert_predicate(status, :success?, err)
+    lines = out.lines(chomp: true)
+    assert_equal('nil', lines[0])
+    assert_equal('nil', lines[1])
+    assert_equal('JSON::ParserError', lines[2])
+    assert_equal('JSON::ParserError', lines[3])
+  end
+
+  def test_sparse_bom_error_message_valid_utf8
+    err = assert_raises(EncodingError) { Oj.compat_load(StringIO.new("\xEF\xBB\xBF{}")) }
+    assert(err.message.valid_encoding?, "expected valid encoding, got #{err.message.inspect}")
+    assert_match(/\[0xef\]/, err.message)
+
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, stderr, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~'RUBY')
+      require 'stringio'
+      require 'oj'
+      Oj.mimic_JSON
+      begin
+        JSON.load(StringIO.new("\xEF\xBB\xBF{}"))
+      rescue JSON::ParserError => e
+        puts e.class.name
+        puts e.message.valid_encoding?
+        puts e.message
+      end
+    RUBY
+    assert_predicate(status, :success?, stderr)
+    lines = out.lines(chomp: true)
+    assert_equal('JSON::ParserError', lines[0])
+    assert_equal('true', lines[1])
+    assert_match(/\[0xef\]/, lines[2])
+  end
+
+  def test_compat_load_does_not_swallow_exceptions
+    custom_error = Class.new(StandardError)
+    interrupt_reader = Class.new do
+      def read(*)
+        raise Interrupt, 'interrupted'
+      end
+    end
+    custom_reader = Class.new do
+      define_method(:read) do |*|
+        raise custom_error, 'reader boom'
+      end
+    end
+    boom_hash = Class.new do
+      define_method(:initialize) do |*|
+        raise custom_error, 'hash boom'
+      end
+    end
+
+    assert_raises(Interrupt) { Oj.compat_load(interrupt_reader.new) }
+    assert_raises(Interrupt) { Oj.load(interrupt_reader.new, :mode => :compat) }
+    assert_raises(custom_error) { Oj.compat_load(custom_reader.new) }
+    assert_raises(custom_error) { Oj.compat_load('{}', :hash_class => boom_hash) }
+    assert_raises(custom_error) { Oj.load('{}', :mode => :compat, :hash_class => boom_hash) }
+  end
+
   def dump_and_load(obj, trace=false)
     json = Oj.dump(obj)
     puts json if trace
