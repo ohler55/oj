@@ -1296,11 +1296,13 @@ oj_pi_parse(int argc, VALUE *argv, ParseInfo pi, char *json, size_t len, int yie
                 if (Qnil != pi->err_class) {
                     err_clas = pi->err_class;
                 }
+                oj_free_call_options(&pi->options);
                 rb_raise(err_clas, "An empty string is not a valid JSON string.");
             }
         }
         oj_pi_set_input_str(pi, &input);
     } else if (Qnil == input) {
+        oj_free_call_options(&pi->options);
         if (Yes == pi->options.nilnil) {
             return Qnil;
         } else {
@@ -1320,6 +1322,7 @@ oj_pi_parse(int argc, VALUE *argv, ParseInfo pi, char *json, size_t len, int yie
             size_t  len = lseek(fd, 0, SEEK_END);
 
             if ((size_t)-1 == len) {
+                oj_free_call_options(&pi->options);
                 rb_raise(rb_eIOError, "failed to read from IO Object.");
             }
             lseek(fd, 0, SEEK_SET);
@@ -1335,6 +1338,7 @@ oj_pi_parse(int argc, VALUE *argv, ParseInfo pi, char *json, size_t len, int yie
                         if (0 != buf) {
                             OJ_R_FREE(buf);
                         }
+                        oj_free_call_options(&pi->options);
                         rb_raise(rb_eIOError, "failed to read from IO Object.");
                     }
                     total += cnt;
@@ -1348,8 +1352,10 @@ oj_pi_parse(int argc, VALUE *argv, ParseInfo pi, char *json, size_t len, int yie
 #endif
         } else if (rb_respond_to(input, oj_read_id)) {
             // use stream parser instead
+            oj_free_call_options(&pi->options);
             return oj_pi_sparse(argc, argv, pi, -1);
         } else {
+            oj_free_call_options(&pi->options);
             rb_raise(rb_eArgError, "parse() expected a String or IO Object.");
         }
     }

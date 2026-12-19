@@ -878,6 +878,7 @@ oj_pi_sparse(int argc, VALUE *argv, ParseInfo pi, int fd) {
         }
     }
     if (Qnil == input) {
+        oj_free_call_options(&pi->options);
         if (Yes == pi->options.nilnil) {
             return Qnil;
         } else {
@@ -891,6 +892,7 @@ oj_pi_sparse(int argc, VALUE *argv, ParseInfo pi, int fd) {
         if (Qnil != pi->err_class) {
             err_clas = pi->err_class;
         }
+        oj_free_call_options(&pi->options);
         rb_raise(err_clas, "An empty string is not a valid JSON string.");
     }
     if (rb_block_given_p()) {
