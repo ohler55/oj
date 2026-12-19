@@ -1375,7 +1375,7 @@ oj_pi_parse(int argc, VALUE *argv, ParseInfo pi, char *json, size_t len, int yie
     // head->val Qundef; the real error is already set. Keep Oj::ParseError
     // raised inside protect_parse (e.g. bad float) flowing into the compat
     // error path.
-    if ((0 == line || RTEST(rb_obj_is_kind_of(rb_errinfo(), oj_parse_error_class))) && !err_has(&pi->err) &&
+    if ((0 == line || oj_parse_error_class == rb_obj_class(raised_error(line))) && !err_has(&pi->err) &&
         Qundef == pi->stack.head->val && stack_empty(&pi->stack) && !empty_ok(pi)) {
         if (No == pi->options.nilnil || (CompatMode == parse_mode(pi) && 0 < pi->cur - pi->json)) {
             oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "Empty input");

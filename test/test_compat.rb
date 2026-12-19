@@ -14,6 +14,7 @@ require 'date'
 require 'bigdecimal'
 require 'weakref'
 require 'open3'
+require 'tempfile'
 require 'oj'
 
 class CompatJuice < Minitest::Test
@@ -1448,6 +1449,7 @@ class CompatJuice < Minitest::Test
 
   def test_compat_load_does_not_swallow_exceptions
     custom_error = Class.new(StandardError)
+    parse_error_sub = Class.new(Oj::ParseError)
     interrupt_reader = Class.new do
       def read(*)
         raise Interrupt, 'interrupted'
@@ -1458,17 +1460,76 @@ class CompatJuice < Minitest::Test
         raise custom_error, 'reader boom'
       end
     end
+    parse_sub_reader = Class.new do
+      define_method(:read) do |*|
+        raise parse_error_sub, 'sub parse boom'
+      end
+    end
     boom_hash = Class.new do
       define_method(:initialize) do |*|
         raise custom_error, 'hash boom'
+      end
+    end
+    parse_sub_hash = Class.new do
+      define_method(:initialize) do |*|
+        raise parse_error_sub, 'sub hash boom'
       end
     end
 
     assert_raises(Interrupt) { Oj.compat_load(interrupt_reader.new) }
     assert_raises(Interrupt) { Oj.load(interrupt_reader.new, :mode => :compat) }
     assert_raises(custom_error) { Oj.compat_load(custom_reader.new) }
+    assert_raises(parse_error_sub) { Oj.compat_load(parse_sub_reader.new) }
     assert_raises(custom_error) { Oj.compat_load('{}', :hash_class => boom_hash) }
     assert_raises(custom_error) { Oj.load('{}', :mode => :compat, :hash_class => boom_hash) }
+    assert_raises(parse_error_sub) { Oj.compat_load('{}', :hash_class => parse_sub_hash) }
+  end
+
+  def test_load_block_early_exit
+    reader_class = Class.new do
+      def initialize(json)
+        @io = StringIO.new(json)
+      end
+
+      def read(*args)
+        @io.read(*args)
+      end
+    end
+
+    ['[1] [2]', StringIO.new('[1] [2]'), reader_class.new('[1] [2]')].each do |src|
+      assert_equal([1], Oj.load(src, :mode => :object) { |x| break x })
+    end
+    ['[1] [2]', StringIO.new('[1] [2]'), reader_class.new('[1] [2]')].each do |src|
+      assert_equal([1], catch(:done) { Oj.load(src, :mode => :object) { |x| throw(:done, x) } })
+    end
+    ['[1] [2]', StringIO.new('[1] [2]'), reader_class.new('[1] [2]')].each do |src|
+      val = -> { Oj.load(src, :mode => :object) { |x| return x } }.call
+      assert_equal([1], val)
+    end
+
+    Tempfile.create('oj_break') do |t|
+      t.write('[1] [2]')
+      t.flush
+      assert_equal([1], Oj.load_file(t.path, :mode => :object) { |x| break x })
+      assert_equal([1], catch(:done) { Oj.load_file(t.path, :mode => :object) { |x| throw(:done, x) } })
+    end
+
+    handler = Class.new(Oj::ScHandler) do
+      def array_start
+        []
+      end
+
+      def array_append(a, v)
+        a << v
+      end
+
+      def add_value(value)
+        throw(:done, value)
+      end
+    end.new
+    ['[1] [2]', StringIO.new('[1] [2]'), reader_class.new('[1] [2]')].each do |src|
+      assert_equal([1], catch(:done) { Oj.sc_parse(handler, src) })
+    end
   end
 
   def dump_and_load(obj, trace=false)
