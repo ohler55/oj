@@ -423,8 +423,16 @@ class ObjectJuice < Minitest::Test
     assert_equal(%{":\xFF\xFE"}.b, Oj.dump(raw.to_sym, :mode => :object).b)
 
     # Struct member names are Symbols and must also be transcoded and escaped.
+    # TruffleRuby's Struct.new raises Encoding::CompatibilityError for non-UTF-8
+    # (e.g. UTF-16LE) symbol members before Oj runs.
     %w[UTF-16LE EUC-JP].each do |enc|
-      cls = Struct.new('あ'.encode(enc).to_sym)
+      cls = begin
+        Struct.new('あ'.encode(enc).to_sym)
+      rescue Encoding::CompatibilityError
+        raise unless 'truffleruby' == RUBY_ENGINE
+
+        next
+      end
       json = Oj.dump(cls.new(1), :mode => :object)
       assert_equal(%{{"^u":[["あ"],1]}}, json, enc)
       assert_equal([:'あ'], Oj.load(json, :mode => :object).members, enc)

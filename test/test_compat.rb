@@ -343,8 +343,16 @@ class CompatJuice < Minitest::Test
     assert_raises(EncodingError) { Oj.dump(raw.to_sym, mode: :rails) }
 
     # Custom mode Struct member names are Symbols and must be transcoded and escaped.
+    # TruffleRuby's Struct.new raises Encoding::CompatibilityError for non-UTF-8
+    # (e.g. UTF-16LE) symbol members before Oj runs.
     %w[UTF-16LE EUC-JP].each do |enc|
-      cls = Struct.new('あ'.encode(enc).to_sym)
+      cls = begin
+        Struct.new('あ'.encode(enc).to_sym)
+      rescue Encoding::CompatibilityError
+        raise unless 'truffleruby' == RUBY_ENGINE
+
+        next
+      end
       assert_equal(%{{"あ":1}}, Oj.dump(cls.new(1), mode: :custom), "custom struct #{enc}")
     end
     cls = Struct.new(:'a"b')
