@@ -620,7 +620,8 @@ static void dump_regexp(VALUE obj, int depth, Out out, bool as_ok) {
 
 static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
     VALUE       clas       = rb_obj_class(obj);
-    const char *class_name = rb_class2name(clas);
+    VALUE       cname      = oj_class_name(clas);
+    const char *class_name = RSTRING_PTR(cname);
     size_t      i;
     int         d2       = depth + 1;
     int         d3       = d2 + 1;
@@ -655,6 +656,7 @@ static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
         APPEND_CHARS(out->cur, class_name, len);
         *out->cur++ = '"';
     }
+    RB_GC_GUARD(cname);
     *out->cur++ = ',';
     size        = d3 * out->indent + 2;
 #ifdef RSTRUCT_LEN
@@ -668,7 +670,7 @@ static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
         cnt = (int)RSTRUCT_LEN(obj);
 #endif  // RSTRUCT_LEN_RETURNS_INTEGER_OBJECT
 
-        if (0 == strcmp(class_name, "Range")) {
+        if (rb_cRange == clas) {
             out->opts->circular = 'n';
         }
         for (i = 0; i < (size_t)cnt; i++) {
@@ -699,7 +701,7 @@ static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
         // class in interpreted Ruby so length() may not be defined.
         int slen = FIX2INT(rb_funcall2(obj, oj_length_id, 0, 0));
 
-        if (0 == strcmp(class_name, "Range")) {
+        if (rb_cRange == clas) {
             out->opts->circular = 'n';
         }
         for (i = 0; i < slen; i++) {

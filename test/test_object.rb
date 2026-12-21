@@ -1563,6 +1563,15 @@ class ObjectJuice < Minitest::Test
     assert_equal(range, h['r'])
   end
 
+  # Nothing in a Range is tracked, so an Array at both ends is written twice.
+  def test_circular_shared_array_in_range
+    skip 'only dumped as a Struct on CRuby' unless 'ruby' == $ruby
+
+    a = [1]
+    json = Oj.dump(a..a, :mode => :object, :circular => true)
+    assert_equal(%{{"^u":["Range",[1],[1],false]}}, json)
+  end
+
   def test_circular_shared_odd
     Oj.register_odd(Oddball, Oddball, :create, :h)
     odd = Oddball.new({'a' => 1})
