@@ -18,6 +18,7 @@ typedef struct _reader {
     int   line;
     int   col;
     int   free_head;
+    bool  read_failed;
     int (*read_func)(struct _reader *reader);
     union {
         int         fd;

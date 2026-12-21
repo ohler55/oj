@@ -1565,10 +1565,10 @@ static VALUE load(int argc, VALUE *argv, VALUE self) {
         }
     }
     switch (mode) {
-    case StrictMode:
-    case NullMode: return oj_strict_parse(argc, argv, self);
-    case CompatMode:
-    case RailsMode: return oj_compat_parse(argc, argv, self);
+    case StrictMode: return oj_strict_parse(argc, argv, self);
+    case NullMode: return oj_null_parse(argc, argv, self);
+    case CompatMode: return oj_compat_parse(argc, argv, self);
+    case RailsMode: return oj_rails_parse(argc, argv, self);
     case CustomMode: return oj_custom_parse(argc, argv, self);
     case WabMode: return oj_wab_parse(argc, argv, self);
     case ObjectMode:

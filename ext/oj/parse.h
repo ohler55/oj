@@ -71,6 +71,8 @@ typedef struct _parseInfo {
     void (*add_value)(struct _parseInfo *pi, VALUE val);
     VALUE err_class;
     bool  has_callbacks;
+    bool  json_load;
+    char  parse_mode;
     // read_escaped_str() frees the heap part after each string, before a
     // document block can suspend the fiber indefinitely. If an error or an
     // exception cuts a string short, oj_pi_parse() or oj_pi_sparse() frees it.
@@ -130,8 +132,12 @@ static inline void oj_hash_aset(VALUE h, VALUE key, VALUE value) {
     }
 }
 
-static inline bool empty_ok(Options options) {
-    switch (options->mode) {
+static inline Mode parse_mode(ParseInfo pi) {
+    return 0 != pi->parse_mode ? (Mode)pi->parse_mode : (Mode)pi->options.mode;
+}
+
+static inline bool empty_ok(ParseInfo pi) {
+    switch (parse_mode(pi)) {
     case ObjectMode:
     case WabMode: return true;
     case CompatMode:
@@ -141,7 +147,7 @@ static inline bool empty_ok(Options options) {
     case CustomMode:
     default: break;
     }
-    return Yes == options->empty_string;
+    return Yes == pi->options.empty_string;
 }
 
 // Returns the exception raised inside rb_protect(), or nil. After break, return,

@@ -45,6 +45,7 @@ void oj_reader_init(Reader reader, VALUE io, int fd, bool to_s) {
     reader->line            = 1;
     reader->col             = 0;
     reader->free_head       = 0;
+    reader->read_failed     = false;
     reader->in_val          = Qnil;
 
     if (0 <= fd) {
@@ -151,6 +152,9 @@ static VALUE rescue_cb(VALUE rbuf, VALUE err) {
 
         rb_raise(clas, "at line %d, column %d\n", reader->line, reader->col);
     }
+    if (rb_eTypeError == clas) {
+        ((Reader)rbuf)->read_failed = true;
+    }
     return Qfalse;
 }
 
@@ -226,6 +230,9 @@ static int read_from_fd(Reader reader) {
 
     cnt = read(reader->fd, reader->tail, max);
     if (cnt <= 0) {
+        if (cnt < 0) {
+            reader->read_failed = true;
+        }
         return -1;
     } else if (0 != cnt) {
         reader->read_end = reader->tail + cnt;
