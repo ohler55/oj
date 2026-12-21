@@ -89,6 +89,56 @@ class UsualTest < Minitest::Test
     assert_match(/quoted string not terminated/i, error.message)
   end
 
+  def test_truncated_inputs_match_across_parse_load_and_file
+    cases = [
+      ['"abc', /quoted string not terminated/i],
+      ['{"a', /quoted string not terminated/i],
+      ['{"a":"b', /quoted string not terminated/i],
+      ['"\\', /quoted string not terminated/i],
+      ['"\\u00', /quoted string not terminated/i],
+      [['22c3'].pack('H*'), /quoted string not terminated/i],
+      ['"a" "b', /quoted string not terminated/i],
+      ['tru', /expected true/i],
+      ['fal', /expected false/i],
+      ['nul', /expected null/i],
+      ['-', /incomplete number/i],
+      ['1.', /incomplete number/i],
+      ['1e+', /incomplete number/i],
+      ['{"a":tru', /expected true/i],
+    ]
+
+    cases.each do |json, pattern|
+      error = assert_raises(EncodingError, json.inspect) { Oj::Parser.new(:usual).parse(json.dup) }
+      assert_match(pattern, error.message, "parse #{json.inspect}")
+
+      error = assert_raises(EncodingError, json.inspect) { Oj::Parser.new(:usual).load(StringIO.new(json)) }
+      assert_match(pattern, error.message, "load #{json.inspect}")
+
+      Tempfile.create('usual_truncated.json') do |f|
+        f.binmode
+        f.write(json)
+        f.close
+        error = assert_raises(EncodingError, json.inspect) { Oj::Parser.new(:usual).file(f.path) }
+        assert_match(pattern, error.message, "file #{json.inspect}")
+      end
+    end
+  end
+
+  def test_load_string_split_across_reads
+    [
+      [['"ab', 'c"'], 'abc'],
+      [['"ab\\', 'n"'], "ab\n"],
+      [['"\\u00', '41"'], 'A'],
+      [[['22c3'].pack('H*'), ['a922'].pack('H*')], 'é'],
+    ].each do |parts, expected|
+      chunks = parts.dup
+      reader = Object.new
+      reader.define_singleton_method(:eof?) { chunks.empty? }
+      reader.define_singleton_method(:readpartial) { |_size, buf| buf.replace(chunks.shift) }
+      assert_equal(expected, Oj::Parser.new(:usual).load(reader))
+    end
+  end
+
   def test_not_closed_top_level_object
     parser = Oj::Parser.new(:usual)
 
