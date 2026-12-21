@@ -163,8 +163,10 @@ static VALUE word_sym;
 static VALUE xmlschema_sym;
 static VALUE xss_safe_sym;
 
-rb_encoding *oj_utf8_encoding       = 0;
-int          oj_utf8_encoding_index = 0;
+rb_encoding *oj_utf8_encoding            = 0;
+int          oj_utf8_encoding_index      = 0;
+int          oj_usascii_encoding_index   = 0;
+int          oj_ascii8bit_encoding_index = 0;
 
 #ifdef HAVE_PTHREAD_MUTEX_INIT
 pthread_mutex_t oj_cache_mutex;
@@ -2422,8 +2424,10 @@ void Init_oj(void) {
     // On Rubinius the require fails but can be done from a ruby file.
     rb_protect(protect_require, Qnil, &err);
     rb_require("stringio");
-    oj_utf8_encoding_index = rb_enc_find_index("UTF-8");
-    oj_utf8_encoding       = rb_enc_from_index(oj_utf8_encoding_index);
+    oj_utf8_encoding_index      = rb_enc_find_index("UTF-8");
+    oj_utf8_encoding            = rb_enc_from_index(oj_utf8_encoding_index);
+    oj_usascii_encoding_index   = rb_usascii_encindex();
+    oj_ascii8bit_encoding_index = rb_ascii8bit_encindex();
 
     // rb_define_module_function(Oj, "hash_test", hash_test, 0);
     rb_define_module_function(Oj, "debug_odd", debug_odd, 1);

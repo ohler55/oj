@@ -72,7 +72,7 @@ extern bool oj_key_skip(VALUE key, const char *only, const char *except);
 inline static VALUE oj_str_to_utf8(VALUE obj) {
     int idx = RB_ENCODING_GET(obj);
 
-    if (oj_utf8_encoding_index != idx && rb_usascii_encindex() != idx && rb_ascii8bit_encindex() != idx &&
+    if (oj_utf8_encoding_index != idx && oj_usascii_encoding_index != idx && oj_ascii8bit_encoding_index != idx &&
         !rb_enc_str_asciionly_p(obj)) {
         rb_encoding *enc = rb_enc_from_index(idx);
 
