@@ -792,19 +792,20 @@ static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
             v = rb_struct_aref(obj, INT2FIX(i));
 #endif
             if (ma != Qnil) {
-                volatile VALUE s = rb_sym2str(RARRAY_AREF(ma, i));
-
-                name = RSTRING_PTR(s);
-                len  = RSTRING_LEN(s);
+                assure_size(out, size);
+                fill_indent(out, d3);
+                oj_dump_str(rb_sym2str(RARRAY_AREF(ma, i)), 0, out, false);
+                assure_size(out, 2);
+                *out->cur++ = ':';
             } else {
                 len  = snprintf(num_id, sizeof(num_id), "%d", i);
                 name = num_id;
+                assure_size(out, size + len + 3);
+                fill_indent(out, d3);
+                *out->cur++ = '"';
+                APPEND_CHARS(out->cur, name, len);
+                APPEND_CHARS(out->cur, "\":", 2);
             }
-            assure_size(out, size + len + 3);
-            fill_indent(out, d3);
-            *out->cur++ = '"';
-            APPEND_CHARS(out->cur, name, len);
-            APPEND_CHARS(out->cur, "\":", 2);
             oj_dump_custom_val(v, d3, out, true);
             *out->cur++ = ',';
         }
