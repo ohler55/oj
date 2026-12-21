@@ -308,6 +308,8 @@ extern VALUE           Oj;
 extern struct _options oj_default_options;
 extern rb_encoding    *oj_utf8_encoding;
 extern int             oj_utf8_encoding_index;
+extern int             oj_usascii_encoding_index;
+extern int             oj_ascii8bit_encoding_index;
 
 extern VALUE oj_bag_class;
 extern VALUE oj_bigdecimal_class;

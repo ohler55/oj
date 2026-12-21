@@ -311,10 +311,12 @@ class CompatJuice < Minitest::Test
   def test_dump_ascii_only_non_utf8_string_allocations
     skip 'GC.stat does not count allocations' unless 'ruby' == RUBY_ENGINE
 
-    a = Array.new(1000) { String.new('abc', encoding: 'ASCII-8BIT') }
-    before = GC.stat(:total_allocated_objects)
-    Oj.dump(a, mode: :compat)
-    assert_operator(GC.stat(:total_allocated_objects) - before, :<, 100)
+    %w[ASCII-8BIT ISO-8859-1].each do |enc|
+      a = Array.new(1000) { String.new('abc', encoding: enc) }
+      before = GC.stat(:total_allocated_objects)
+      Oj.dump(a, mode: :compat)
+      assert_operator(GC.stat(:total_allocated_objects) - before, :<, 100, enc)
+    end
   end
 
   def test_dump_non_utf8_symbol

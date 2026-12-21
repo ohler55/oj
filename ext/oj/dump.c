@@ -1011,22 +1011,6 @@ void oj_write_obj_to_stream(VALUE obj, VALUE stream, Options copts) {
     rb_ensure(write_stream_body, (VALUE)&arg, out_free_ensure, (VALUE)&out);
 }
 
-// Convert a String to UTF-8 so the dump writes the text it encodes instead of
-// its bytes. The String itself is returned when no conversion is needed. A
-// binary String is left alone: it cannot be converted anyway and
-// rb_str_conv_enc() allocates on every attempt. The caller has to keep the
-// result reachable until it is done with the bytes.
-VALUE oj_str_to_utf8(VALUE obj) {
-    int idx = RB_ENCODING_GET(obj);
-
-    if (oj_utf8_encoding_index != idx && rb_ascii8bit_encindex() != idx && !rb_enc_str_asciionly_p(obj)) {
-        rb_encoding *enc = rb_enc_from_index(idx);
-
-        obj = rb_str_conv_enc(obj, enc, oj_utf8_encoding);
-    }
-    return obj;
-}
-
 void oj_dump_str(VALUE obj, int depth, Out out, bool as_ok) {
     obj = oj_str_to_utf8(obj);
     oj_dump_cstr(RSTRING_PTR(obj), RSTRING_LEN(obj), 0, 0, out);
@@ -1034,7 +1018,10 @@ void oj_dump_str(VALUE obj, int depth, Out out, bool as_ok) {
 }
 
 void oj_dump_sym(VALUE obj, int depth, Out out, bool as_ok) {
-    oj_dump_str(rb_sym2str(obj), depth, out, as_ok);
+    VALUE s = oj_str_to_utf8(rb_sym2str(obj));
+
+    oj_dump_cstr(RSTRING_PTR(s), RSTRING_LEN(s), 0, 0, out);
+    RB_GC_GUARD(s);
 }
 
 static void debug_raise(const char *orig, size_t cnt, int line) {

@@ -18,16 +18,15 @@
 extern void initialize_neon(void);
 #endif /* HAVE_SIMD_NEON */
 
-extern void  oj_dump_nil(VALUE obj, int depth, Out out, bool as_ok);
-extern void  oj_dump_true(VALUE obj, int depth, Out out, bool as_ok);
-extern void  oj_dump_false(VALUE obj, int depth, Out out, bool as_ok);
-extern void  oj_dump_fixnum(VALUE obj, int depth, Out out, bool as_ok);
-extern void  oj_dump_bignum(VALUE obj, int depth, Out out, bool as_ok);
-extern void  oj_dump_float(VALUE obj, int depth, Out out, bool as_ok);
-extern VALUE oj_str_to_utf8(VALUE obj);
-extern void  oj_dump_str(VALUE obj, int depth, Out out, bool as_ok);
-extern void  oj_dump_sym(VALUE obj, int depth, Out out, bool as_ok);
-extern void  oj_dump_class(VALUE obj, int depth, Out out, bool as_ok);
+extern void oj_dump_nil(VALUE obj, int depth, Out out, bool as_ok);
+extern void oj_dump_true(VALUE obj, int depth, Out out, bool as_ok);
+extern void oj_dump_false(VALUE obj, int depth, Out out, bool as_ok);
+extern void oj_dump_fixnum(VALUE obj, int depth, Out out, bool as_ok);
+extern void oj_dump_bignum(VALUE obj, int depth, Out out, bool as_ok);
+extern void oj_dump_float(VALUE obj, int depth, Out out, bool as_ok);
+extern void oj_dump_str(VALUE obj, int depth, Out out, bool as_ok);
+extern void oj_dump_sym(VALUE obj, int depth, Out out, bool as_ok);
+extern void oj_dump_class(VALUE obj, int depth, Out out, bool as_ok);
 
 extern void oj_dump_raw(const char *str, size_t cnt, Out out);
 extern void oj_dump_cstr(const char *str, size_t cnt, bool is_sym, bool escape1, Out out);
@@ -64,6 +63,23 @@ extern size_t oj_dump_float_printf(char *buf, size_t blen, VALUE obj, double d, 
 extern time_t oj_sec_from_time_hard_way(VALUE obj);
 
 extern bool oj_key_skip(VALUE key, const char *only, const char *except);
+
+// Convert a String to UTF-8 so the dump writes the text it encodes instead of
+// its bytes. The String itself is returned when no conversion is needed. A
+// binary String is left alone: it cannot be converted anyway and
+// rb_str_conv_enc() allocates on every attempt. The caller has to keep the
+// result reachable until it is done with the bytes.
+inline static VALUE oj_str_to_utf8(VALUE obj) {
+    int idx = RB_ENCODING_GET(obj);
+
+    if (oj_utf8_encoding_index != idx && oj_usascii_encoding_index != idx && oj_ascii8bit_encoding_index != idx &&
+        !rb_enc_str_asciionly_p(obj)) {
+        rb_encoding *enc = rb_enc_from_index(idx);
+
+        obj = rb_str_conv_enc(obj, enc, oj_utf8_encoding);
+    }
+    return obj;
+}
 
 inline static void assure_size(Out out, size_t len) {
     if (out->end - out->cur <= (long)len) {
