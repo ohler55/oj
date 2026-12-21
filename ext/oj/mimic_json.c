@@ -202,6 +202,7 @@ static VALUE mimic_dump(int argc, VALUE *argv, VALUE self) {
     struct _out     out;
     struct _options copts = oj_default_options;
     VALUE           rstr;
+    volatile VALUE  state_opts;
     VALUE           active_hack[1];
 
     rb_check_arity(argc, 1, UNLIMITED_ARGUMENTS);
@@ -219,6 +220,7 @@ static VALUE mimic_dump(int argc, VALUE *argv, VALUE self) {
     }
     */
     copts.dump_opts.max_depth = MAX_DEPTH;  // when using dump there is no limit
+    copts.dump_opts.nan_dump  = WordNan;    // nor are NaN and Infinity an error
     out.omit_nil              = copts.dump_opts.omit_nil;
 
     if (2 <= argc) {
@@ -241,7 +243,10 @@ static VALUE mimic_dump(int argc, VALUE *argv, VALUE self) {
     // support encoder code. To make sure the desired branch is called a
     // default ::JSON::State argument is passed in. Basically a hack to get
     // around the active support hack so two wrongs make a right this time.
-    active_hack[0] = rb_funcall(state_class, oj_new_id, 0);
+    // A to_json that passes the state on should accept NaN and Infinity too.
+    state_opts = rb_hash_new();
+    rb_hash_aset(state_opts, oj_allow_nan_sym, Qtrue);
+    active_hack[0] = rb_funcall(state_class, oj_new_id, 1, state_opts);
     rstr           = oj_dump_obj_to_str(*argv, &copts, &out, 1, active_hack);
     if (2 <= argc && Qnil != argv[1] && rb_respond_to(argv[1], oj_write_id)) {
         VALUE io = argv[1];
@@ -344,7 +349,7 @@ static VALUE mimic_dump_load(int argc, VALUE *argv, VALUE self) {
     if (T_STRING == rb_type(*argv)) {
         return mimic_load(argc, argv, self);
     }
-    return mimic_dump(argc, argv, self);
+    return oj_mimic_generate(argc, argv, self);
 }
 
 static VALUE mimic_generate_core(int argc, VALUE *argv, Options copts) {

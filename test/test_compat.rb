@@ -1168,6 +1168,53 @@ class CompatJuice < Minitest::Test
     assert_equal('ArgumentError', out)
   end
 
+  # JSON.dump accepts NaN and Infinity, JSON.generate, JSON() and to_json do not.
+  # That goes for both the JSON::State of the json gem and the one of Oj.
+  def test_mimic_dump_nan_and_infinity
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    code = <<~RUBY
+      require 'oj'
+      require 'stringio'
+      Oj.mimic_JSON
+      class Wrap
+        def to_json(*a)
+          {'v' => Float::NAN}.to_json(*a)
+        end
+      end
+      def try
+        yield
+      rescue JSON::GeneratorError
+        'GeneratorError'
+      end
+      values = [Float::NAN, Float::INFINITY, -Float::INFINITY]
+      io = StringIO.new
+      JSON.dump(values, io)
+      lines = [JSON.dump(Float::NAN), JSON.dump({'a' => values}), io.string, JSON.dump([Wrap.new])]
+      lines << JSON.load(JSON.dump(values)).inspect
+      lines << try { JSON.generate(values) }
+      lines << try { JSON(values) }
+      lines << try { JSON[values] }
+      lines << try { values.to_json }
+      lines << JSON(values, allow_nan: true)
+      print lines.join("\n")
+    RUBY
+    ['', "require 'json'\n"].each do |prefix|
+      out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', prefix + code)
+      assert_predicate(status, :success?, err)
+      assert_equal(['NaN',
+                    '{"a":[NaN,Infinity,-Infinity]}',
+                    '[NaN,Infinity,-Infinity]',
+                    '[{"v":NaN}]',
+                    '[NaN, Infinity, -Infinity]',
+                    'GeneratorError',
+                    'GeneratorError',
+                    'GeneratorError',
+                    'GeneratorError',
+                    '[NaN,Infinity,-Infinity]'], out.split("\n"))
+    end
+  end
+
   # The json gem adds a to_json to Object. A class or module without a to_json
   # of its own is dumped as its name by Oj, so the Oj options still apply.
   def test_class_to_json_with_json_gem
