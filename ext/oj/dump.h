@@ -24,7 +24,8 @@ extern void oj_dump_false(VALUE obj, int depth, Out out, bool as_ok);
 extern void oj_dump_fixnum(VALUE obj, int depth, Out out, bool as_ok);
 extern void oj_dump_bignum(VALUE obj, int depth, Out out, bool as_ok);
 extern void oj_dump_float(VALUE obj, int depth, Out out, bool as_ok);
-extern void oj_dump_str(VALUE obj, int depth, Out out, bool as_ok);
+extern VALUE oj_str_to_utf8(VALUE obj);
+extern void  oj_dump_str(VALUE obj, int depth, Out out, bool as_ok);
 extern void oj_dump_sym(VALUE obj, int depth, Out out, bool as_ok);
 extern void oj_dump_class(VALUE obj, int depth, Out out, bool as_ok);
 
