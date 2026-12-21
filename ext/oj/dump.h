@@ -18,16 +18,16 @@
 extern void initialize_neon(void);
 #endif /* HAVE_SIMD_NEON */
 
-extern void oj_dump_nil(VALUE obj, int depth, Out out, bool as_ok);
-extern void oj_dump_true(VALUE obj, int depth, Out out, bool as_ok);
-extern void oj_dump_false(VALUE obj, int depth, Out out, bool as_ok);
-extern void oj_dump_fixnum(VALUE obj, int depth, Out out, bool as_ok);
-extern void oj_dump_bignum(VALUE obj, int depth, Out out, bool as_ok);
-extern void oj_dump_float(VALUE obj, int depth, Out out, bool as_ok);
+extern void  oj_dump_nil(VALUE obj, int depth, Out out, bool as_ok);
+extern void  oj_dump_true(VALUE obj, int depth, Out out, bool as_ok);
+extern void  oj_dump_false(VALUE obj, int depth, Out out, bool as_ok);
+extern void  oj_dump_fixnum(VALUE obj, int depth, Out out, bool as_ok);
+extern void  oj_dump_bignum(VALUE obj, int depth, Out out, bool as_ok);
+extern void  oj_dump_float(VALUE obj, int depth, Out out, bool as_ok);
 extern VALUE oj_str_to_utf8(VALUE obj);
 extern void  oj_dump_str(VALUE obj, int depth, Out out, bool as_ok);
-extern void oj_dump_sym(VALUE obj, int depth, Out out, bool as_ok);
-extern void oj_dump_class(VALUE obj, int depth, Out out, bool as_ok);
+extern void  oj_dump_sym(VALUE obj, int depth, Out out, bool as_ok);
+extern void  oj_dump_class(VALUE obj, int depth, Out out, bool as_ok);
 
 extern void oj_dump_raw(const char *str, size_t cnt, Out out);
 extern void oj_dump_cstr(const char *str, size_t cnt, bool is_sym, bool escape1, Out out);
