@@ -21,12 +21,12 @@ static void raise_json_err(const char *msg, const char *err_classname) {
 }
 
 static void dump_obj_classname(VALUE clas, int depth, Out out) {
-    volatile VALUE holder    = Qnil;
-    const char    *classname = oj_class_name(clas, &holder);
-    int            d2        = depth + 1;
-    size_t         len       = strlen(classname);
-    size_t         sep_len   = out->opts->dump_opts.before_size + out->opts->dump_opts.after_size + 2;
-    size_t         size      = d2 * out->indent + 10 + len + out->opts->create_id_len + sep_len;
+    VALUE       name      = oj_class_name(clas);
+    const char *classname = RSTRING_PTR(name);
+    int         d2        = depth + 1;
+    size_t      len       = strlen(classname);
+    size_t      sep_len   = out->opts->dump_opts.before_size + out->opts->dump_opts.after_size + 2;
+    size_t      size      = d2 * out->indent + 10 + len + out->opts->create_id_len + sep_len;
 
     assure_size(out, size);
     *out->cur++ = '{';
@@ -43,6 +43,7 @@ static void dump_obj_classname(VALUE clas, int depth, Out out) {
     }
     *out->cur++ = '"';
     APPEND_CHARS(out->cur, classname, len);
+    RB_GC_GUARD(name);
     *out->cur++ = '"';
 }
 

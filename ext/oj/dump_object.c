@@ -93,13 +93,14 @@ static void dump_obj(VALUE obj, int depth, Out out, bool as_ok) {
 }
 
 static void dump_class(VALUE obj, int depth, Out out, bool as_ok) {
-    volatile VALUE holder = Qnil;
-    const char    *s      = oj_class_name(obj, &holder);
-    size_t         len    = strlen(s);
+    VALUE       cname = oj_class_name(obj);
+    const char *s     = RSTRING_PTR(cname);
+    size_t      len   = strlen(s);
 
     assure_size(out, 6);
     APPEND_CHARS(out->cur, "{\"^c\":", 6);
     oj_dump_cstr(s, len, 0, 0, out);
+    RB_GC_GUARD(cname);
     *out->cur++ = '}';
     *out->cur   = '\0';
 }
@@ -444,15 +445,16 @@ static void dump_odd(VALUE obj, Odd odd, VALUE clas, int depth, Out out) {
     assure_size(out, 2);
     *out->cur++ = '{';
     if (Qundef != clas) {
-        volatile VALUE holder     = Qnil;
-        const char    *class_name = oj_class_name(clas, &holder);
-        int            clen       = (int)strlen(class_name);
+        VALUE       cname      = oj_class_name(clas);
+        const char *class_name = RSTRING_PTR(cname);
+        int         clen       = (int)strlen(class_name);
 
         size = d2 * out->indent + clen + 10;
         assure_size(out, size);
         fill_indent(out, d2);
         APPEND_CHARS(out->cur, "\"^O\":", 5);
         oj_dump_cstr(class_name, clen, 0, 0, out);
+        RB_GC_GUARD(cname);
         *out->cur++ = ',';
     }
     if (odd->raw) {
@@ -526,14 +528,15 @@ static void dump_obj_attrs(VALUE obj, VALUE clas, slot_t id, int depth, Out out)
     assure_size(out, 2);
     *out->cur++ = '{';
     if (Qundef != clas) {
-        volatile VALUE holder     = Qnil;
-        const char    *class_name = oj_class_name(clas, &holder);
-        int            clen       = (int)strlen(class_name);
+        VALUE       cname      = oj_class_name(clas);
+        const char *class_name = RSTRING_PTR(cname);
+        int         clen       = (int)strlen(class_name);
 
         assure_size(out, d2 * out->indent + clen + 10);
         fill_indent(out, d2);
         APPEND_CHARS(out->cur, "\"^o\":", 5);
         oj_dump_cstr(class_name, clen, 0, 0, out);
+        RB_GC_GUARD(cname);
     }
     if (0 < id) {
         assure_size(out, d2 * out->indent + 16);

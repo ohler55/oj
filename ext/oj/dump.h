@@ -81,18 +81,19 @@ inline static VALUE oj_str_to_utf8(VALUE obj) {
     return obj;
 }
 
-// rb_class2name() makes a new String for an anonymous class and nothing holds
-// it, so a GC can free the name while it is in use. In that case the String is
-// kept in holder, a volatile local of the caller. Add RB_GC_GUARD(holder) if the
-// last use of the name is a tail call, which would drop the local too early.
-inline static const char *oj_class_name(VALUE clas, volatile VALUE *holder) {
-    const char *name = rb_class2name(clas);
+// Returns the name of a class. The caller has to keep the String with
+// RB_GC_GUARD() for as long as it uses the bytes. Nothing holds the name of an
+// anonymous class, and a compaction can move the name of any other class.
+inline static VALUE oj_class_name(VALUE clas) {
+#ifndef TRUFFLERUBY
+    // rb_class_name() copies the name of a named class, rb_mod_name() does not.
+    VALUE name = rb_mod_name(clas);
 
-    if ('#' == *name) {
-        *holder = rb_class_name(clas);
-        name    = RSTRING_PTR(*holder);
+    if (Qnil != name) {
+        return name;
     }
-    return name;
+#endif
+    return rb_class_name(clas);
 }
 
 inline static void assure_size(Out out, size_t len) {
