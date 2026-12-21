@@ -330,8 +330,9 @@ class FileJuice < Minitest::Test
   # Without validate_document_end() the Qundef the delegate uses as a place
   # holder was handed back to Ruby.
   def test_parser_file_on_a_truncated_document
-    ['{', '{"a":', '{"a":1', '[', '[1,', '[1,2', 'nul', 'tru', 'fals'].each do |json|
+    ['{', '{"a":', '{"a":1', '[', '[1,', '[1,2', 'nul', 'tru', 'fals', '"abc', '"\\u00', '"\\', ['22c3'].pack('H*')].each do |json|
       Tempfile.create('file_test_truncated.json') do |f|
+        f.binmode
         f.write(json)
         f.close
 
