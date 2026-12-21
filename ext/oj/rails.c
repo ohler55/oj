@@ -171,6 +171,8 @@ static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
     volatile VALUE v;
     int            cnt;
     int            i;
+    size_t         len;
+    const char    *name;
 
 #ifdef RSTRUCT_LEN
 #if RSTRUCT_LEN_RETURNS_INTEGER_OBJECT
@@ -187,13 +189,18 @@ static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
     assure_size(out, 2);
     *out->cur++ = '{';
     for (i = 0; i < cnt; i++) {
-        assure_size(out, size + 2);
+        volatile VALUE s = rb_sym2str(RARRAY_AREF(ma, i));
+
+        name = RSTRING_PTR(s);
+        len  = RSTRING_LEN(s);
+        assure_size(out, size + sep_len + len + 6);
         if (0 < i) {
             *out->cur++ = ',';
         }
         fill_indent(out, d3);
-        oj_dump_str(rb_sym2str(RARRAY_AREF(ma, i)), 0, out, false);
-        assure_size(out, sep_len + 2);
+        *out->cur++ = '"';
+        APPEND_CHARS(out->cur, name, len);
+        *out->cur++ = '"';
         if (0 < out->opts->dump_opts.before_size) {
             APPEND_CHARS(out->cur, out->opts->dump_opts.before_sep, out->opts->dump_opts.before_size);
         }

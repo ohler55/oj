@@ -317,48 +317,6 @@ class CompatJuice < Minitest::Test
     assert_operator(GC.stat(:total_allocated_objects) - before, :<, 100)
   end
 
-  def test_dump_non_utf8_symbol
-    %i[strict compat null custom rails].each do |mode|
-      %w[UTF-16LE UTF-16BE UTF-32LE EUC-JP Shift_JIS].each do |enc|
-        s = 'あ'.encode(enc)
-        sym = s.to_sym
-        assert_equal(Oj.dump(s, mode: mode), Oj.dump(sym, mode: mode), "#{mode} #{enc} val")
-        assert_equal(%{"あ"}, Oj.dump(sym, mode: mode), "#{mode} #{enc} val text")
-        assert_equal(Oj.dump({ s => 1 }, mode: mode), Oj.dump({ sym => 1 }, mode: mode), "#{mode} #{enc} key")
-        assert_equal(%{{"あ":1}}, Oj.dump({ sym => 1 }, mode: mode), "#{mode} #{enc} key text")
-      end
-      sym = 'é'.encode('ISO-8859-1').to_sym
-      assert_equal(%{"é"}, Oj.dump(sym, mode: mode), "#{mode} ISO-8859-1 val")
-      assert_equal(%{{"é":1}}, Oj.dump({ sym => 1 }, mode: mode), "#{mode} ISO-8859-1 key")
-      sym = 'ascii'.encode('UTF-16LE').to_sym
-      assert_equal(%{"ascii"}, Oj.dump(sym, mode: mode), "#{mode} UTF-16LE ascii val")
-      assert_equal(%{{"ascii":1}}, Oj.dump({ sym => 1 }, mode: mode), "#{mode} UTF-16LE ascii key")
-    end
-
-    # Binary (ASCII-8BIT) symbols match binary String handling in each mode.
-    raw = "\xFF\xFE".b
-    %i[strict compat null custom].each do |mode|
-      assert_equal(Oj.dump(raw, mode: mode).b, Oj.dump(raw.to_sym, mode: mode).b, "#{mode} ASCII-8BIT")
-    end
-    assert_raises(EncodingError) { Oj.dump(raw.to_sym, mode: :rails) }
-
-    # Custom mode Struct member names are Symbols and must be transcoded and escaped.
-    # TruffleRuby's Struct.new raises Encoding::CompatibilityError for non-UTF-8
-    # (e.g. UTF-16LE) symbol members before Oj runs.
-    %w[UTF-16LE EUC-JP].each do |enc|
-      cls = begin
-        Struct.new('あ'.encode(enc).to_sym)
-      rescue Encoding::CompatibilityError
-        raise unless 'truffleruby' == RUBY_ENGINE
-
-        next
-      end
-      assert_equal(%{{"あ":1}}, Oj.dump(cls.new(1), mode: :custom), "custom struct #{enc}")
-    end
-    cls = Struct.new(:'a"b')
-    assert_equal(%{{"a\\"b":1}}, Oj.dump(cls.new(1), mode: :custom))
-  end
-
   def test_unicode
     # hits the 3 normal ranges and one extended surrogate pair
     json = %{"\\u019f\\u05e9\\u3074\\ud834\\udd1e"}

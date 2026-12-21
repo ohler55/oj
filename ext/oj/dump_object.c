@@ -188,6 +188,22 @@ static void dump_array(VALUE obj, int depth, Out out, bool as_ok) {
     dump_array_class(obj, rb_obj_class(obj), depth, out);
 }
 
+// Convert a String to UTF-8 so the dump writes the text it encodes instead of
+// its bytes, the way oj_dump_str() in dump.c does. The String itself is
+// returned when no conversion is needed. A binary String is left alone: it
+// cannot be converted anyway and rb_str_conv_enc() allocates on every attempt.
+// The caller has to keep the result reachable until it is done with the bytes.
+static VALUE str_to_utf8(VALUE obj) {
+    int idx = RB_ENCODING_GET(obj);
+
+    if (oj_utf8_encoding_index != idx && rb_ascii8bit_encindex() != idx && !rb_enc_str_asciionly_p(obj)) {
+        rb_encoding *enc = rb_enc_from_index(idx);
+
+        obj = rb_str_conv_enc(obj, enc, oj_utf8_encoding);
+    }
+    return obj;
+}
+
 static void dump_str_class(VALUE obj, VALUE clas, int depth, Out out) {
     if (Qundef != clas && rb_cString != clas) {
         dump_obj_attrs(obj, clas, 0, depth, out);
@@ -196,7 +212,7 @@ static void dump_str_class(VALUE obj, VALUE clas, int depth, Out out) {
         size_t      len;
         char        s1;
 
-        obj = oj_str_to_utf8(obj);
+        obj = str_to_utf8(obj);
         s   = RSTRING_PTR(obj);
         len = RSTRING_LEN(obj);
         s1  = s[1];
@@ -211,10 +227,9 @@ static void dump_str(VALUE obj, int depth, Out out, bool as_ok) {
 }
 
 static void dump_sym(VALUE obj, int depth, Out out, bool as_ok) {
-    VALUE s = oj_str_to_utf8(rb_sym2str(obj));
+    volatile VALUE s = rb_sym2str(obj);
 
     oj_dump_cstr(RSTRING_PTR(s), RSTRING_LEN(s), 1, 0, out);
-    RB_GC_GUARD(s);
 }
 
 // Load can take a key of ^ and one of these letters, or any key that starts
@@ -274,7 +289,7 @@ static int hash_cb(VALUE key, VALUE value, VALUE ov) {
         // encoding is seen as the text it encodes. A key that reads "^o" only
         // after the conversion would otherwise be written as a bare key and
         // load would take it for one of oj's own.
-        key = oj_str_to_utf8(key);
+        key = str_to_utf8(key);
         if (!caret_key_needs_pair(out, key)) {
             dump_str_class(key, Qundef, depth, out);
             *out->cur++ = ':';
@@ -633,16 +648,24 @@ static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
     fill_indent(out, d2);
     APPEND_CHARS(out->cur, "\"^u\":[", 6);
     if ('#' == *class_name) {
-        VALUE  ma  = rb_struct_s_members(clas);
-        size_t cnt = RARRAY_LEN(ma);
+        VALUE       ma = rb_struct_s_members(clas);
+        const char *name;
+        size_t      cnt = RARRAY_LEN(ma);
 
         *out->cur++ = '[';
         for (i = 0; i < cnt; i++) {
+            volatile VALUE s = rb_sym2str(RARRAY_AREF(ma, i));
+
+            name = RSTRING_PTR(s);
+            len  = RSTRING_LEN(s);
+            size = len + 3;
+            assure_size(out, size);
             if (0 < i) {
-                assure_size(out, 1);
                 *out->cur++ = ',';
             }
-            oj_dump_str(rb_sym2str(RARRAY_AREF(ma, i)), 0, out, false);
+            *out->cur++ = '"';
+            APPEND_CHARS(out->cur, name, len);
+            *out->cur++ = '"';
         }
         if (2 == cnt && rb_obj_is_kind_of(obj, rb_cRange)) {
             assure_size(out, 8);

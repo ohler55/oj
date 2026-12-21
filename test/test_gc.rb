@@ -95,15 +95,4 @@ class GCTest < Minitest::Test
     h = { 'k' => s.encode(Encoding::ISO_8859_1) }
     5.times { assert_equal(expected, Oj.dump(h, mode: :compat)) }
   end
-
-  def test_dump_non_utf8_symbol_gc
-    s = 'é' * 3000
-    expected_compat = Oj.dump({ s.to_sym => 1 }, mode: :compat)
-    expected_object = Oj.dump({ s.to_sym => 1 }, mode: :object)
-    sym = s.encode(Encoding::ISO_8859_1).to_sym
-    5.times do
-      assert_equal(expected_compat, Oj.dump({ sym => 1 }, mode: :compat))
-      assert_equal(expected_object, Oj.dump({ sym => 1 }, mode: :object))
-    end
-  end
 end

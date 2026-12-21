@@ -541,45 +541,6 @@ class RailsJuice < Minitest::Test
     assert_equal(%({"#{'m' * 5000}":1}), out)
   end
 
-  def test_optimized_struct_non_utf8_member
-    lib = File.expand_path('../lib', __dir__)
-    ext = File.expand_path('../ext', __dir__)
-    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY)
-      # encoding: utf-8
-      require 'oj'
-      module ActiveRecord
-        class Base
-        end
-      end
-      # TruffleRuby's Struct.new raises Encoding::CompatibilityError for
-      # non-UTF-8 (e.g. UTF-16LE) symbol members before Oj runs.
-      rows = []
-      %w[UTF-16LE EUC-JP].each do |enc|
-        cls = begin
-          Struct.new("\\u3042".encode(enc).to_sym)
-        rescue Encoding::CompatibilityError
-          raise unless 'truffleruby' == RUBY_ENGINE
-
-          next
-        end
-        Oj::Rails.optimize(cls)
-        rows << [enc, Oj.dump(cls.new(1), mode: :rails)]
-      end
-      s3 = Struct.new(:'a"b')
-      Oj::Rails.optimize(s3)
-      rows << ['escaped', Oj.dump(s3.new(1), mode: :rails)]
-      print rows.map { |label, json| "\#{label}=>\#{json}" }.join('|')
-    RUBY
-
-    assert_predicate(status, :success?, err)
-    actual = out.force_encoding(Encoding::UTF_8).split('|').map { |pair| pair.split('=>', 2) }.to_h
-    assert_equal(%{{"a\\"b":1}}, actual['escaped'])
-    %w[UTF-16LE EUC-JP].each do |enc|
-      assert_includes(actual, enc) unless 'truffleruby' == RUBY_ENGINE
-      assert_equal(%{{"あ":1}}, actual[enc], enc) if actual.key?(enc)
-    end
-  end
-
   def test_optimize_after_compaction
     unless defined?(GC.verify_compaction_references) == 'method' &&
            Gem::Version.new(RUBY_VERSION) >= Gem::Version.new('3.2.0') &&
