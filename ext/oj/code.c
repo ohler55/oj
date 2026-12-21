@@ -136,13 +136,14 @@ bool oj_code_has(Code codes, VALUE clas, bool encode) {
 }
 
 void oj_code_attrs(VALUE obj, Attr attrs, int depth, Out out, bool with_class) {
-    int         d2        = depth + 1;
-    int         d3        = d2 + 1;
-    size_t      sep_len   = out->opts->dump_opts.before_size + out->opts->dump_opts.after_size + 2;
-    const char *classname = rb_obj_classname(obj);
-    size_t      len       = strlen(classname);
-    size_t      size      = d2 * out->indent + 10 + len + out->opts->create_id_len + sep_len;
-    bool        no_comma  = true;
+    int            d2        = depth + 1;
+    int            d3        = d2 + 1;
+    size_t         sep_len   = out->opts->dump_opts.before_size + out->opts->dump_opts.after_size + 2;
+    volatile VALUE holder    = Qnil;
+    const char    *classname = oj_class_name(rb_obj_class(obj), &holder);
+    size_t         len       = strlen(classname);
+    size_t         size      = d2 * out->indent + 10 + len + out->opts->create_id_len + sep_len;
+    bool           no_comma  = true;
 
     assure_size(out, size);
     *out->cur++ = '{';
