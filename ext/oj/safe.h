@@ -67,6 +67,10 @@ typedef struct _safe_S {
     VALUE (*delegated_option_func)(struct _ojParser *p, const char *key, VALUE value);
     void (*delegated_start_func)(struct _ojParser *p);
 
+    // Top-level functions
+    void (*delegated_open_object_top_func)(struct _ojParser *p);
+    void (*delegated_open_array_top_func)(struct _ojParser *p);
+
     // Array functions
     void (*delegated_open_object_func)(struct _ojParser *p);
     void (*delegated_open_array_func)(struct _ojParser *p);

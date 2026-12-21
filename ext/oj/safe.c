@@ -72,6 +72,22 @@ static void safe_start(ojParser p) {
     safe->delegated_start_func(p);
 }
 
+static void safe_open_object_top(ojParser p) {
+    safe_T safe = (safe_T)p->ctx;
+
+    check_max_depth(safe, p);
+
+    safe->delegated_open_object_top_func(p);
+}
+
+static void safe_open_array_top(ojParser p) {
+    safe_T safe = (safe_T)p->ctx;
+
+    check_max_depth(safe, p);
+
+    safe->delegated_open_array_top_func(p);
+}
+
 static void safe_open_object(ojParser p) {
     safe_T safe = (safe_T)p->ctx;
 
@@ -153,7 +169,12 @@ DEFINE_DELEGATED_OBJECT_FUNCTION(add_str);
     } while (0)
 
 static void wrap_funcs(ojParser p, safe_T safe) {
-    Funcs f = &p->funcs[ARRAY_FUN];
+    Funcs f = &p->funcs[TOP_FUN];
+
+    WRAP(f, open_object, safe_open_object_top, delegated_open_object_top_func);
+    WRAP(f, open_array, safe_open_array_top, delegated_open_array_top_func);
+
+    f = &p->funcs[ARRAY_FUN];
 
     WRAP(f, open_object, safe_open_object, delegated_open_object_func);
     WRAP(f, open_array, safe_open_array, delegated_open_array_func);
