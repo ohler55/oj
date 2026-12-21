@@ -391,6 +391,48 @@ class ObjectJuice < Minitest::Test
     dump_and_load(:":xyz", false)
   end
 
+  def test_non_utf8_symbol
+    %w[UTF-16LE UTF-16BE UTF-32LE EUC-JP Shift_JIS].each do |enc|
+      sym = 'あ'.encode(enc).to_sym
+      json = Oj.dump(sym, :mode => :object)
+      assert_equal(%{":あ"}, json, enc)
+      assert_equal(:'あ', Oj.load(json, :mode => :object), enc)
+      h = {sym => 1}
+      json = Oj.dump(h, :mode => :object)
+      assert_equal(%{{":あ":1}}, json, enc)
+      assert_equal({:'あ' => 1}, Oj.load(json, :mode => :object), enc)
+    end
+    sym = 'é'.encode('ISO-8859-1').to_sym
+    assert_equal(%{":é"}, Oj.dump(sym, :mode => :object))
+    assert_equal(:'é', Oj.load(Oj.dump(sym, :mode => :object), :mode => :object))
+
+    %w[UTF-16LE UTF-16BE].each do |enc|
+      [':abc', '^o', '^r1', '^i1', '^#1', 'ascii'].each do |text|
+        sym = text.encode(enc).to_sym
+        expected = text.to_sym
+        json = Oj.dump(sym, :mode => :object)
+        assert_equal(%{":#{text}"}, json, "#{enc} #{text}")
+        assert_equal(expected, Oj.load(json, :mode => :object), "#{enc} #{text}")
+        hjson = Oj.dump({sym => 1}, :mode => :object)
+        assert_equal(expected, Oj.load(hjson, :mode => :object).keys.first, "#{enc} #{text} key")
+      end
+    end
+
+    # Binary (ASCII-8BIT) symbols are left untouched, matching Strings.
+    raw = "\xFF\xFE".b
+    assert_equal(%{":\xFF\xFE"}.b, Oj.dump(raw.to_sym, :mode => :object).b)
+
+    # Struct member names are Symbols and must also be transcoded and escaped.
+    %w[UTF-16LE EUC-JP].each do |enc|
+      cls = Struct.new('あ'.encode(enc).to_sym)
+      json = Oj.dump(cls.new(1), :mode => :object)
+      assert_equal(%{{"^u":[["あ"],1]}}, json, enc)
+      assert_equal([:'あ'], Oj.load(json, :mode => :object).members, enc)
+    end
+    cls = Struct.new(:'a"b')
+    assert_equal(%{{"^u":[["a\\"b"],1]}}, Oj.dump(cls.new(1), :mode => :object))
+  end
+
   # The value of a ^m tag is a colon followed by the symbol name. An empty one
   # left nothing to strip the colon from and rb_intern3() was handed len - 1.
   def test_empty_symbol_tag

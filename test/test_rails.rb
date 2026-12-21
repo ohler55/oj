@@ -541,6 +541,27 @@ class RailsJuice < Minitest::Test
     assert_equal(%({"#{'m' * 5000}":1}), out)
   end
 
+  def test_optimized_struct_non_utf8_member
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY)
+      # encoding: utf-8
+      require 'oj'
+      module ActiveRecord
+        class Base
+        end
+      end
+      S1 = Struct.new("\\u3042".encode('UTF-16LE').to_sym)
+      S2 = Struct.new("\\u3042".encode('EUC-JP').to_sym)
+      S3 = Struct.new(:'a"b')
+      [S1, S2, S3].each { |c| Oj::Rails.optimize(c) }
+      print [S1, S2, S3].map { |c| Oj.dump(c.new(1), mode: :rails) }.join('|')
+    RUBY
+
+    assert_predicate(status, :success?, err)
+    assert_equal(%{{"あ":1}|{"あ":1}|{"a\\"b":1}}, out.force_encoding(Encoding::UTF_8))
+  end
+
   def test_optimize_after_compaction
     unless defined?(GC.verify_compaction_references) == 'method' &&
            Gem::Version.new(RUBY_VERSION) >= Gem::Version.new('3.2.0') &&
