@@ -441,6 +441,25 @@ class ObjectJuice < Minitest::Test
     assert_equal(%{{"^u":[["a\\"b"],1]}}, Oj.dump(cls.new(1), :mode => :object))
   end
 
+  # The object mode loader reads a leading ':' or '^' in a member name as a tag,
+  # so anonymous Struct member names have to be escaped like other strings.
+  def test_anonymous_struct_member_name_with_tag_character
+    %w[UTF-8 UTF-16LE].each do |enc|
+      cls = begin
+        Struct.new(':foo'.encode(enc).to_sym)
+      rescue Encoding::CompatibilityError
+        raise unless 'truffleruby' == RUBY_ENGINE
+
+        next
+      end
+      json = Oj.dump(cls.new(1), :mode => :object)
+      assert_equal([:':foo'], Oj.load(json, :mode => :object).members, enc)
+    end
+    cls = Struct.new(:'^i1', :'^r1')
+    json = Oj.dump(cls.new(1, 2), :mode => :object, :circular => true)
+    assert_equal([:'^i1', :'^r1'], Oj.load(json, :mode => :object, :circular => true).members)
+  end
+
   # The value of a ^m tag is a colon followed by the symbol name. An empty one
   # left nothing to strip the colon from and rb_intern3() was handed len - 1.
   def test_empty_symbol_tag

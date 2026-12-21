@@ -642,7 +642,7 @@ static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
                 assure_size(out, 1);
                 *out->cur++ = ',';
             }
-            oj_dump_str(rb_sym2str(RARRAY_AREF(ma, i)), 0, out, false);
+            dump_str_class(rb_sym2str(RARRAY_AREF(ma, i)), Qundef, 0, out);
         }
         if (2 == cnt && rb_obj_is_kind_of(obj, rb_cRange)) {
             assure_size(out, 8);
