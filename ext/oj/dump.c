@@ -1523,7 +1523,7 @@ void oj_dump_cstr(const char *str, size_t cnt, bool is_sym, bool escape1, Out ou
 }
 
 void oj_dump_class(VALUE obj, int depth, Out out, bool as_ok) {
-    VALUE       name = oj_class_name(obj);
+    VALUE       name = oj_class_name(rb_class_real(obj));
     const char *s    = RSTRING_PTR(name);
 
     oj_dump_cstr(s, strlen(s), 0, 0, out);

@@ -635,7 +635,7 @@ static void dump_activerecord(VALUE obj, int depth, Out out, bool as_ok) {
 static ROpt create_opt(ROptTable rot, VALUE clas) {
     ROpt        ro;
     NamedFunc   nf;
-    VALUE       name      = oj_class_name(clas);
+    VALUE       name      = oj_class_name(rb_class_real(clas));
     const char *classname = RSTRING_PTR(name);
     int         olen      = rot->len;
 

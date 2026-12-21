@@ -93,7 +93,7 @@ static void dump_obj(VALUE obj, int depth, Out out, bool as_ok) {
 }
 
 static void dump_class(VALUE obj, int depth, Out out, bool as_ok) {
-    VALUE       cname = oj_class_name(obj);
+    VALUE       cname = oj_class_name(rb_class_real(obj));
     const char *s     = RSTRING_PTR(cname);
     size_t      len   = strlen(s);
 
