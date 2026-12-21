@@ -81,6 +81,20 @@ inline static VALUE oj_str_to_utf8(VALUE obj) {
     return obj;
 }
 
+// rb_class2name() makes a new String for an anonymous class and nothing holds
+// it, so a GC can free the name while it is in use. In that case the String is
+// kept in holder, a volatile local of the caller. Add RB_GC_GUARD(holder) if the
+// last use of the name is a tail call, which would drop the local too early.
+inline static const char *oj_class_name(VALUE clas, volatile VALUE *holder) {
+    const char *name = rb_class2name(clas);
+
+    if ('#' == *name) {
+        *holder = rb_class_name(clas);
+        name    = RSTRING_PTR(*holder);
+    }
+    return name;
+}
+
 inline static void assure_size(Out out, size_t len) {
     if (out->end - out->cur <= (long)len) {
         oj_grow_out(out, len);

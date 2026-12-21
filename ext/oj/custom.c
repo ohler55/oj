@@ -386,9 +386,10 @@ static void dump_odd(VALUE obj, Odd odd, VALUE clas, int depth, Out out) {
     assure_size(out, 2);
     *out->cur++ = '{';
     if (NULL != out->opts->create_id && Yes == out->opts->create_ok) {
-        const char *classname = rb_class2name(clas);
-        int         clen      = (int)strlen(classname);
-        size_t      sep_len   = out->opts->dump_opts.before_size + out->opts->dump_opts.after_size + 2;
+        volatile VALUE holder    = Qnil;
+        const char    *classname = oj_class_name(clas, &holder);
+        int            clen      = (int)strlen(classname);
+        size_t         sep_len   = out->opts->dump_opts.before_size + out->opts->dump_opts.after_size + 2;
 
         size = d2 * out->indent + 10 + clen + out->opts->create_id_len + sep_len;
         assure_size(out, size);
@@ -588,9 +589,10 @@ static void dump_obj_attrs(VALUE obj, VALUE clas, slot_t id, int depth, Out out)
     assure_size(out, 2);
     *out->cur++ = '{';
     if (Qundef != clas && NULL != out->opts->create_id && Yes == out->opts->create_ok) {
-        size_t      sep_len   = out->opts->dump_opts.before_size + out->opts->dump_opts.after_size + 2;
-        const char *classname = rb_obj_classname(obj);
-        size_t      len       = strlen(classname);
+        size_t         sep_len   = out->opts->dump_opts.before_size + out->opts->dump_opts.after_size + 2;
+        volatile VALUE holder    = Qnil;
+        const char    *classname = oj_class_name(clas, &holder);
+        size_t         len       = strlen(classname);
 
         size = d2 * out->indent + 10 + len + out->opts->create_id_len + sep_len;
         assure_size(out, size);

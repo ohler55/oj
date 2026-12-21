@@ -1523,9 +1523,11 @@ void oj_dump_cstr(const char *str, size_t cnt, bool is_sym, bool escape1, Out ou
 }
 
 void oj_dump_class(VALUE obj, int depth, Out out, bool as_ok) {
-    const char *s = rb_class2name(obj);
+    volatile VALUE holder = Qnil;
+    const char    *s      = oj_class_name(obj, &holder);
 
     oj_dump_cstr(s, strlen(s), 0, 0, out);
+    RB_GC_GUARD(holder);
 }
 
 void oj_dump_obj_to_s(VALUE obj, Out out) {

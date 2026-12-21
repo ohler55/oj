@@ -633,10 +633,11 @@ static void dump_activerecord(VALUE obj, int depth, Out out, bool as_ok) {
 }
 
 static ROpt create_opt(ROptTable rot, VALUE clas) {
-    ROpt        ro;
-    NamedFunc   nf;
-    const char *classname = rb_class2name(clas);
-    int         olen      = rot->len;
+    ROpt           ro;
+    NamedFunc      nf;
+    volatile VALUE holder    = Qnil;
+    const char    *classname = oj_class_name(clas, &holder);
+    int            olen      = rot->len;
 
     rot->len++;
     if (NULL == rot->table) {
