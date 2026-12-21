@@ -1550,6 +1550,17 @@ static void validate_number_is_complete(ojParser p) {
     }
 }
 
+// A string that reaches end of input without its closing quote is still in
+// string_map, or in one of the escape/UTF-8 continuation maps inside it.
+static void validate_string_is_complete(ojParser p) {
+    switch (p->map[256]) {
+    case 's':
+    case '~':
+    case 'u':
+    case '8': parse_error(p, "quoted string not terminated"); break;
+    }
+}
+
 static void validate_non_primitives_are_complete(ojParser p) {
     if (0 >= p->depth) {
         return;
@@ -1564,6 +1575,7 @@ static void validate_non_primitives_are_complete(ojParser p) {
 static void validate_document_end(ojParser p) {
     validate_primitives_are_complete(p);
     validate_number_is_complete(p);
+    validate_string_is_complete(p);
     validate_non_primitives_are_complete(p);
 }
 struct _parseArg {
@@ -1645,9 +1657,7 @@ static void load(ojParser p) {
             parse(p, (byte *)StringValuePtr(rbuf), (size_t)RSTRING_LEN(rbuf), true);
         }
     }
-    if (0 < p->depth) {
-        parse_error(p, "parse error, not closed");
-    }
+    validate_document_end(p);
 }
 struct _loadArg {
     ojParser p;
