@@ -3,6 +3,8 @@
 $LOAD_PATH << __dir__
 
 require 'helper'
+require 'stringio'
+require 'tempfile'
 
 class ParserSafeTest < Minitest::Test
   def test_invalid_max_array_size_option
@@ -74,6 +76,77 @@ class ParserSafeTest < Minitest::Test
     error = assert_raises(Oj::Parser::DepthError) { parser.parse('[[[]]]') }
 
     assert_equal('JSON is too deep!', error.message)
+  end
+
+  def test_max_depth_zero_rejects_top_level_containers
+    parser = Oj::Parser.safe(max_depth: 0)
+
+    ['{}', '{"a":1}', '[]', '[1]'].each do |json|
+      error = assert_raises(Oj::Parser::DepthError) { parser.parse(json) }
+
+      assert_equal('JSON is too deep!', error.message)
+    end
+
+    assert_equal(1, parser.parse('1'))
+    assert_equal('a', parser.parse('"a"'))
+    assert_equal(true, parser.parse('true'))
+    assert_equal(false, parser.parse('false'))
+    assert_nil(parser.parse('null'))
+  end
+
+  def test_max_depth_negative_rejects_top_level_containers
+    parser = Oj::Parser.safe(max_depth: -1)
+
+    ['{}', '{"a":1}', '[]', '[1]'].each do |json|
+      error = assert_raises(Oj::Parser::DepthError) { parser.parse(json) }
+
+      assert_equal('JSON is too deep!', error.message)
+    end
+
+    assert_equal(1, parser.parse('1'))
+  end
+
+  def test_max_depth_one_allows_flat_containers_only
+    parser = Oj::Parser.safe(max_depth: 1)
+
+    assert_equal({}, parser.parse('{}'))
+    assert_equal({ 'a' => 1 }, parser.parse('{"a":1}'))
+    assert_equal([], parser.parse('[]'))
+    assert_equal([1], parser.parse('[1]'))
+    assert_raises(Oj::Parser::DepthError) { parser.parse('{"a":{}}') }
+    assert_raises(Oj::Parser::DepthError) { parser.parse('[[]]') }
+  end
+
+  def test_max_depth_zero_enforced_across_entry_points
+    parser = Oj::Parser.safe(max_depth: 0)
+
+    ['{"a":1}', '[1]'].each do |json|
+      assert_raises(Oj::Parser::DepthError) { parser.load(StringIO.new(json)) }
+
+      Tempfile.create(['oj-safe-depth', '.json']) do |f|
+        f.write(json)
+        f.flush
+        assert_raises(Oj::Parser::DepthError) { parser.file(f.path) }
+      end
+    end
+  end
+
+  def test_max_depth_zero_survives_setting_an_option
+    parser = Oj::Parser.safe(max_depth: 0)
+    parser.decimal = :float
+    assert_raises(Oj::Parser::DepthError) { parser.parse('{"a":1.5}') }
+    assert_raises(Oj::Parser::DepthError) { parser.parse('[1.5]') }
+
+    parser.create_id = '^'
+    assert_raises(Oj::Parser::DepthError) { parser.parse('{"a":"b"}') }
+
+    parser.omit_null = true
+    assert_raises(Oj::Parser::DepthError) { parser.parse('{"a":null}') }
+  end
+
+  def test_top_level_depth_check_does_not_check_container_size
+    assert_equal([], Oj::Parser.safe(max_depth: 1, max_array_size: 0).parse('[]'))
+    assert_equal({}, Oj::Parser.safe(max_depth: 1, max_hash_size: 0).parse('{}'))
   end
 
   def test_invalid_max_total_elements_option
