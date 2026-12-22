@@ -1177,6 +1177,7 @@ class CompatJuice < Minitest::Test
       require 'oj'
       require 'stringio'
       Oj.mimic_JSON
+      GC.start
       class Wrap
         def to_json(*a)
           {'v' => Float::NAN}.to_json(*a)

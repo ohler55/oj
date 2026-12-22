@@ -875,8 +875,8 @@ void oj_mimic_json_methods(VALUE json) {
     state_class = rb_const_get_at(generator, rb_intern("State"));
 
     if (Qundef == allow_nan_opts) {
-        rb_global_variable(&allow_nan_opts);
         allow_nan_opts = rb_hash_new();
+        rb_gc_register_mark_object(allow_nan_opts);
         rb_hash_aset(allow_nan_opts, oj_allow_nan_sym, Qtrue);
         rb_obj_freeze(allow_nan_opts);
     }
