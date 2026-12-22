@@ -847,7 +847,7 @@ void oj_dump_obj_to_json_using_params(VALUE obj, Options copts, Out out, int arg
     case StrictMode: oj_dump_strict_val(obj, 0, out); break;
     case NullMode: oj_dump_null_val(obj, 0, out); break;
     case ObjectMode: oj_dump_obj_val(obj, 0, out); break;
-    case CompatMode: oj_dump_compat_val(obj, 0, out, Yes == copts->to_json); break;
+    case CompatMode: oj_dump_compat_val(obj, copts->dump_opts.depth, out, Yes == copts->to_json); break;
     case RailsMode: oj_dump_rails_val(obj, 0, out); break;
     case CustomMode: oj_dump_custom_val(obj, 0, out, true); break;
     case WabMode: oj_dump_wab_val(obj, 0, out); break;
@@ -1550,6 +1550,7 @@ void oj_out_init(Out out) {
     out->key_filter_off = false;
     out->circ_cache     = NULL;
     out->to_json_class  = Qundef;
+    out->to_json_state  = Qundef;
 }
 
 void oj_out_free(Out out) {

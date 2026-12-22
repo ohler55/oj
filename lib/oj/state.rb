@@ -40,6 +40,11 @@ module JSON
             @attrs.merge!(opts)
           end
 
+          def initialize_copy(other)
+            super
+            @attrs = @attrs.dup
+          end
+
           def to_h()
             return @attrs.dup
           end
@@ -74,6 +79,11 @@ module JSON
           def buffer_initial_length=(len)
             len = 1024 if 0 >= len
             @attrs[:buffer_initial_length] = len
+          end
+
+          # Called for every to_json when indenting so avoid method_missing.
+          def depth=(depth)
+            @attrs[:depth] = depth
           end
 
           # Replaces the Object.respond_to?() method.

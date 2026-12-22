@@ -121,6 +121,8 @@ typedef struct _dumpOpts {
     int         max_depth;
     const char *only;
     const char *except;
+    int         depth;       // depth to start at, from a JSON::State
+    bool        json_state;  // the options came from a JSON::State
 } *DumpOpts;
 
 typedef struct _options {
@@ -203,6 +205,7 @@ typedef struct _out {
     ROptTable ropts;
     VALUE     to_json_class;      // compat: last class or module checked for its own to_json, or Qundef
     bool      to_json_class_own;  // compat: to_json_class has a to_json of its own
+    VALUE     to_json_state;      // compat: copy of the JSON::State in argv that to_json gets, or Qundef
 } *Out;
 
 typedef struct _strWriter {
