@@ -4,6 +4,7 @@
 $LOAD_PATH << __dir__
 
 require 'helper'
+require 'open3'
 require 'tmpdir'
 
 # Registered as an odd class by test_odd_mod_shorter_than_the_module_name. It
@@ -1561,6 +1562,49 @@ class ObjectJuice < Minitest::Test
     refute_match(/\^r/, json)
     h = Oj.load(json, :mode => :object, :circular => true)
     assert_equal(range, h['r'])
+  end
+
+  # The first GC after the trigger runs while the output buffer grows, so the
+  # class name moves between being looked up and being written.
+  def test_struct_class_name_moved_while_dumping
+    skip 'GC compaction is not supported' unless GC.respond_to?(:auto_compact=)
+
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, status = Open3.capture2e(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~'RUBY')
+      require 'oj'
+      module Names; end
+      class Trigger < StandardError
+        def message
+          $junk.clear
+          GC.auto_compact = true
+          GC.stress = true
+          $message
+        end
+      end
+      GC.disable
+      $junk = []
+      $message = 'x' * 3880
+      classes = Array.new(300) do |i|
+        200.times { |j| $junk << "#{'junk' * 50}#{i}-#{j}" }
+        Names.const_set("Name#{'abcd' * 50}#{i}", Struct.new(:a))
+      end
+      GC.enable
+      obj = classes[200].new(1)
+      json = Oj.dump([Trigger.new, obj], mode: :object)
+      GC.stress = false
+      abort(json[-300..]) unless json.include?(obj.class.name)
+    RUBY
+    assert_predicate(status, :success?, out)
+  end
+
+  # Nothing in a Range is tracked, so an Array at both ends is written twice.
+  def test_circular_shared_array_in_range
+    skip 'only dumped as a Struct on CRuby' unless 'ruby' == $ruby
+
+    a = [1]
+    json = Oj.dump(a..a, :mode => :object, :circular => true)
+    assert_equal(%{{"^u":["Range",[1],[1],false]}}, json)
   end
 
   def test_circular_shared_odd

@@ -81,6 +81,21 @@ inline static VALUE oj_str_to_utf8(VALUE obj) {
     return obj;
 }
 
+// Returns the name of a class. The caller has to keep the String with
+// RB_GC_GUARD() for as long as it uses the bytes. Nothing holds the name of an
+// anonymous class, and a compaction can move the name of any other class.
+inline static VALUE oj_class_name(VALUE clas) {
+#ifndef TRUFFLERUBY
+    // rb_class_name() copies the name of a named class, rb_mod_name() does not.
+    VALUE name = rb_mod_name(clas);
+
+    if (Qnil != name) {
+        return name;
+    }
+#endif
+    return rb_class_name(clas);
+}
+
 inline static void assure_size(Out out, size_t len) {
     if (out->end - out->cur <= (long)len) {
         oj_grow_out(out, len);
