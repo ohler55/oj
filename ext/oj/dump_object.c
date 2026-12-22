@@ -93,12 +93,14 @@ static void dump_obj(VALUE obj, int depth, Out out, bool as_ok) {
 }
 
 static void dump_class(VALUE obj, int depth, Out out, bool as_ok) {
-    const char *s   = rb_class2name(obj);
-    size_t      len = strlen(s);
+    VALUE       cname = oj_class_name(rb_class_real(obj));
+    const char *s     = RSTRING_PTR(cname);
+    size_t      len   = strlen(s);
 
     assure_size(out, 6);
     APPEND_CHARS(out->cur, "{\"^c\":", 6);
     oj_dump_cstr(s, len, 0, 0, out);
+    RB_GC_GUARD(cname);
     *out->cur++ = '}';
     *out->cur   = '\0';
 }
@@ -443,7 +445,8 @@ static void dump_odd(VALUE obj, Odd odd, VALUE clas, int depth, Out out) {
     assure_size(out, 2);
     *out->cur++ = '{';
     if (Qundef != clas) {
-        const char *class_name = rb_class2name(clas);
+        VALUE       cname      = oj_class_name(clas);
+        const char *class_name = RSTRING_PTR(cname);
         int         clen       = (int)strlen(class_name);
 
         size = d2 * out->indent + clen + 10;
@@ -451,6 +454,7 @@ static void dump_odd(VALUE obj, Odd odd, VALUE clas, int depth, Out out) {
         fill_indent(out, d2);
         APPEND_CHARS(out->cur, "\"^O\":", 5);
         oj_dump_cstr(class_name, clen, 0, 0, out);
+        RB_GC_GUARD(cname);
         *out->cur++ = ',';
     }
     if (odd->raw) {
@@ -524,13 +528,15 @@ static void dump_obj_attrs(VALUE obj, VALUE clas, slot_t id, int depth, Out out)
     assure_size(out, 2);
     *out->cur++ = '{';
     if (Qundef != clas) {
-        const char *class_name = rb_class2name(clas);
+        VALUE       cname      = oj_class_name(clas);
+        const char *class_name = RSTRING_PTR(cname);
         int         clen       = (int)strlen(class_name);
 
         assure_size(out, d2 * out->indent + clen + 10);
         fill_indent(out, d2);
         APPEND_CHARS(out->cur, "\"^o\":", 5);
         oj_dump_cstr(class_name, clen, 0, 0, out);
+        RB_GC_GUARD(cname);
     }
     if (0 < id) {
         assure_size(out, d2 * out->indent + 16);

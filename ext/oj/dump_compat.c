@@ -20,11 +20,13 @@ static void raise_json_err(const char *msg, const char *err_classname) {
     rb_raise(oj_get_json_err_class(err_classname), "%s", msg);
 }
 
-static void dump_obj_classname(const char *classname, int depth, Out out) {
-    int    d2      = depth + 1;
-    size_t len     = strlen(classname);
-    size_t sep_len = out->opts->dump_opts.before_size + out->opts->dump_opts.after_size + 2;
-    size_t size    = d2 * out->indent + 10 + len + out->opts->create_id_len + sep_len;
+static void dump_obj_classname(VALUE clas, int depth, Out out) {
+    VALUE       name      = oj_class_name(clas);
+    const char *classname = RSTRING_PTR(name);
+    int         d2        = depth + 1;
+    size_t      len       = strlen(classname);
+    size_t      sep_len   = out->opts->dump_opts.before_size + out->opts->dump_opts.after_size + 2;
+    size_t      size      = d2 * out->indent + 10 + len + out->opts->create_id_len + sep_len;
 
     assure_size(out, size);
     *out->cur++ = '{';
@@ -41,6 +43,7 @@ static void dump_obj_classname(const char *classname, int depth, Out out) {
     }
     *out->cur++ = '"';
     APPEND_CHARS(out->cur, classname, len);
+    RB_GC_GUARD(name);
     *out->cur++ = '"';
 }
 
@@ -308,7 +311,7 @@ static void exception_alt(VALUE obj, int depth, Out out) {
         message_id   = rb_intern("message");
         backtrace_id = rb_intern("backtrace");
     }
-    dump_obj_classname(rb_class2name(rb_obj_class(obj)), depth, out);
+    dump_obj_classname(rb_obj_class(obj), depth, out);
 
     assure_size(out, size + sep_len + 6);
     *out->cur++ = ',';
@@ -365,7 +368,7 @@ static void range_alt(VALUE obj, int depth, Out out) {
     size_t sep_len = out->opts->dump_opts.before_size + out->opts->dump_opts.after_size + 2;
     VALUE  args[]  = {Qundef, Qundef, Qundef, Qundef};
 
-    dump_obj_classname(rb_class2name(rb_obj_class(obj)), depth, out);
+    dump_obj_classname(rb_obj_class(obj), depth, out);
 
     assure_size(out, size + sep_len + 6);
     *out->cur++ = ',';
@@ -823,7 +826,7 @@ static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
             // TBD allocate and try again
             cnt = 99;
         }
-        dump_obj_classname(rb_class2name(rb_obj_class(obj)), depth, out);
+        dump_obj_classname(rb_obj_class(obj), depth, out);
 
         assure_size(out, size + sep_len + 6);
         *out->cur++ = ',';

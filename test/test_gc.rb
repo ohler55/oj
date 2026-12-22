@@ -4,6 +4,7 @@
 $LOAD_PATH << __dir__
 
 require 'helper'
+require 'open3'
 
 class GCTest < Minitest::Test
   class Goo
@@ -104,6 +105,46 @@ class GCTest < Minitest::Test
     5.times do
       assert_equal(expected_compat, Oj.dump({ sym => 1 }, mode: :compat))
       assert_equal(expected_object, Oj.dump({ sym => 1 }, mode: :object))
+    end
+  end
+
+  # The first GC after the trigger runs while the output buffer grows, so the
+  # class name moves between being looked up and being written.
+  def test_class_name_moved_while_dumping
+    skip 'GC compaction is not supported' unless GC.respond_to?(:auto_compact=)
+
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    script = <<~'RUBY'
+      require 'oj'
+      module Names; end
+      class Trigger < StandardError
+        def message
+          $junk.clear
+          GC.auto_compact = true
+          GC.stress = true
+          $message
+        end
+      end
+      GC.disable
+      $junk = []
+      $message = 'x' * 3880
+      classes = Array.new(300) do |i|
+        200.times { |j| $junk << "#{'junk' * 50}#{i}-#{j}" }
+        Names.const_set("Name#{'abcd' * 50}#{i}", Class.new(Regexp))
+      end
+      GC.enable
+      regexp = classes[200].new('ab')
+      trigger = Trigger.new
+      opts = {mode: ARGV[0].to_sym, create_additions: true, create_id: 'json_class'}
+      json = Oj.dump([trigger, regexp], opts)
+      GC.stress = false
+      abort(json[-300..]) unless json.include?(regexp.class.name)
+    RUBY
+
+    %w[object custom].each do |mode|
+      out, status = Open3.capture2e(RbConfig.ruby, '-I', ext, '-I', lib, '-e', script, mode)
+      assert_predicate(status, :success?, "#{mode}: #{out}")
     end
   end
 end

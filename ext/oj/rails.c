@@ -635,7 +635,8 @@ static void dump_activerecord(VALUE obj, int depth, Out out, bool as_ok) {
 static ROpt create_opt(ROptTable rot, VALUE clas) {
     ROpt        ro;
     NamedFunc   nf;
-    const char *classname = rb_class2name(clas);
+    VALUE       name      = oj_class_name(rb_class_real(clas));
+    const char *classname = RSTRING_PTR(name);
     int         olen      = rot->len;
 
     rot->len++;
@@ -677,6 +678,7 @@ static ROpt create_opt(ROptTable rot, VALUE clas) {
             break;
         }
     }
+    RB_GC_GUARD(name);
     if (ro->dump == dump_obj_attrs) {
         if (Qundef == activerecord_base) {
             // If not defined let an exception be raised.

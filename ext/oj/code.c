@@ -139,7 +139,8 @@ void oj_code_attrs(VALUE obj, Attr attrs, int depth, Out out, bool with_class) {
     int         d2        = depth + 1;
     int         d3        = d2 + 1;
     size_t      sep_len   = out->opts->dump_opts.before_size + out->opts->dump_opts.after_size + 2;
-    const char *classname = rb_obj_classname(obj);
+    VALUE       name      = oj_class_name(rb_obj_class(obj));
+    const char *classname = RSTRING_PTR(name);
     size_t      len       = strlen(classname);
     size_t      size      = d2 * out->indent + 10 + len + out->opts->create_id_len + sep_len;
     bool        no_comma  = true;
@@ -161,6 +162,7 @@ void oj_code_attrs(VALUE obj, Attr attrs, int depth, Out out, bool with_class) {
         }
         *out->cur++ = '"';
         APPEND_CHARS(out->cur, classname, len);
+        RB_GC_GUARD(name);
         *out->cur++ = '"';
         no_comma    = false;
     }

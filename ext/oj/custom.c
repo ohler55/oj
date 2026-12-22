@@ -386,7 +386,8 @@ static void dump_odd(VALUE obj, Odd odd, VALUE clas, int depth, Out out) {
     assure_size(out, 2);
     *out->cur++ = '{';
     if (NULL != out->opts->create_id && Yes == out->opts->create_ok) {
-        const char *classname = rb_class2name(clas);
+        VALUE       cname     = oj_class_name(clas);
+        const char *classname = RSTRING_PTR(cname);
         int         clen      = (int)strlen(classname);
         size_t      sep_len   = out->opts->dump_opts.before_size + out->opts->dump_opts.after_size + 2;
 
@@ -405,6 +406,7 @@ static void dump_odd(VALUE obj, Odd odd, VALUE clas, int depth, Out out) {
         }
         *out->cur++ = '"';
         APPEND_CHARS(out->cur, classname, clen);
+        RB_GC_GUARD(cname);
         APPEND_CHARS(out->cur, "\",", 2);
     }
     if (odd->raw) {
@@ -589,7 +591,8 @@ static void dump_obj_attrs(VALUE obj, VALUE clas, slot_t id, int depth, Out out)
     *out->cur++ = '{';
     if (Qundef != clas && NULL != out->opts->create_id && Yes == out->opts->create_ok) {
         size_t      sep_len   = out->opts->dump_opts.before_size + out->opts->dump_opts.after_size + 2;
-        const char *classname = rb_obj_classname(obj);
+        VALUE       cname     = oj_class_name(clas);
+        const char *classname = RSTRING_PTR(cname);
         size_t      len       = strlen(classname);
 
         size = d2 * out->indent + 10 + len + out->opts->create_id_len + sep_len;
@@ -607,6 +610,7 @@ static void dump_obj_attrs(VALUE obj, VALUE clas, slot_t id, int depth, Out out)
         }
         *out->cur++ = '"';
         APPEND_CHARS(out->cur, classname, len);
+        RB_GC_GUARD(cname);
         *out->cur++   = '"';
         class_written = true;
     }
