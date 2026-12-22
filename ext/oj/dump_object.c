@@ -515,6 +515,35 @@ static void dump_odd(VALUE obj, Odd odd, VALUE clas, int depth, Out out) {
     *out->cur   = '\0';
 }
 
+// The loader rebuilds a built-in Regexp from its source as UTF-8 and its
+// options. Verify that a non-UTF-8/US-ASCII Regexp can actually be encoded as
+// UTF-8 and compiled back (this also rejects uninitialized Regexps, whose
+// encoding is ASCII-8BIT and whose source/options raise TypeError).
+// rb_str_encode() is used instead of oj_str_to_utf8() so ASCII-only sources
+// like /\x82\xa0/s are checked as UTF-8 and non-ASCII binary bytes like "\xff"
+// fail conversion rather than being passed through unchanged.
+static VALUE check_regexp_cb(VALUE obj) {
+    VALUE src  = rb_funcall(obj, rb_intern("source"), 0);
+    VALUE opts = rb_funcall(obj, rb_intern("options"), 0);
+
+    src = rb_str_encode(src, rb_enc_from_encoding(oj_utf8_encoding), 0, Qnil);
+    rb_funcall(rb_cRegexp, oj_new_id, 2, src, opts);
+    return Qtrue;
+}
+
+static VALUE check_regexp_rescue(VALUE arg, VALUE err) {
+    return Qfalse;
+}
+
+static bool regexp_dumpable(VALUE obj) {
+    int idx = RB_ENCODING_GET(obj);
+
+    if (oj_utf8_encoding_index == idx || oj_usascii_encoding_index == idx) {
+        return true;
+    }
+    return Qtrue == rb_rescue2(check_regexp_cb, obj, check_regexp_rescue, Qnil, rb_eStandardError, (VALUE)0);
+}
+
 static void dump_obj_attrs(VALUE obj, VALUE clas, slot_t id, int depth, Out out) {
     size_t size = 0;
     int    d2   = depth + 1;
@@ -522,8 +551,10 @@ static void dump_obj_attrs(VALUE obj, VALUE clas, slot_t id, int depth, Out out)
     Odd    odd;
 
     if (0 != (odd = oj_get_odd(clas))) {
-        dump_odd(obj, odd, clas, depth + 1, out);
-        return;
+        if (T_REGEXP != type || !oj_is_builtin_regexp_odd(odd) || regexp_dumpable(obj)) {
+            dump_odd(obj, odd, clas, depth + 1, out);
+            return;
+        }
     }
     assure_size(out, 2);
     *out->cur++ = '{';
