@@ -1640,6 +1640,72 @@ class ObjectJuice < Minitest::Test
     dump_and_load(DateTime.new(2012, 6, 19, 13, 5, Rational(7_123_456_789, 1_000_000_000)), false)
   end
 
+  def test_odd_complex
+    json = Oj.dump(Complex(1, 2), :mode => :object)
+    assert_equal(%|{"^O":"Complex","real":1,"imag":2}|, json)
+    assert_equal(Complex(1, 2), Oj.object_load(json))
+
+    [
+      Complex(1, 2),
+      Complex(1.5, -2.5),
+      Complex(0, 1),
+      Complex(1, 0),
+      Complex(10**40, -10**40),
+      Complex(Rational(1, 2), Rational(3, 4)),
+    ].each do |c|
+      dump_and_load(c, false)
+    end
+
+    assert_equal(Complex(1, 2), Oj.object_load(%|{"^O":"Complex","imag":2,"real":1}|))
+
+    c = Complex(1, 2)
+    json = Oj.dump({ 'a' => c, 'b' => c }, :mode => :object, :circular => true)
+    refute_match(/\^r/, json)
+    h = Oj.load(json, :mode => :object, :circular => true)
+    assert_equal(c, h['a'])
+    assert_equal(c, h['b'])
+  end
+
+  def test_odd_regexp
+    json = Oj.dump(/abc/i, :mode => :object)
+    assert_equal(%|{"^O":"Regexp","source":"abc","options":1}|, json)
+    loaded = Oj.object_load(json)
+    assert_equal(/abc/i, loaded)
+    assert_equal(/abc/i.options, loaded.options)
+    assert_equal(/abc/i.encoding, loaded.encoding)
+    assert(loaded.match?('ABC'))
+
+    [
+      /abc/,
+      /abc/i,
+      /abc/m,
+      /abc/x,
+      /abc/mix,
+      /abc/n,
+      /abc/u,
+      //,
+      Regexp.new("a\nb", Regexp::MULTILINE),
+      Regexp.new("\u3042", Regexp::IGNORECASE),
+      /(?<name>\w+)/,
+      /:foo/,
+      /^r1/,
+      /^i1/,
+    ].each do |rx|
+      rt = dump_and_load(rx, false)
+      assert_equal(rx.options, rt.options, rx.inspect)
+      assert_equal(rx.encoding, rt.encoding, rx.inspect)
+    end
+
+    assert_equal(/abc/i, Oj.object_load(%|{"^O":"Regexp","options":1,"source":"abc"}|))
+
+    rx = /^r1/i
+    json = Oj.dump({ 'a' => rx, 'b' => rx }, :mode => :object, :circular => true)
+    refute_match(/\^r/, json)
+    h = Oj.load(json, :mode => :object, :circular => true)
+    assert_equal(rx, h['a'])
+    assert_equal(rx, h['b'])
+  end
+
   def test_odd_xml_time
     str = "2023-01-01T00:00:00Z"
     assert_equal(Time.parse(str), Oj.load('{"^t":"' + str + '"}', mode: :object))
