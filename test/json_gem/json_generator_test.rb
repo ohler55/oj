@@ -264,6 +264,52 @@ class JSONGeneratorTest < Test::Unit::TestCase
     end
   end
 
+  class SubHash < Hash; end
+  class SubArray < Array; end
+
+  class Wrapper
+    def initialize(value)
+      @value = value
+    end
+
+    def to_json(*args)
+      {'value' => @value}.to_json(*args)
+    end
+  end
+
+  def test_pretty_generate_nested_to_json
+    inner = SubHash['b', SubArray[1, Wrapper.new([2])]]
+    plain = {'b' => [1, {'value' => [2]}]}
+
+    assert_equal(JSON.pretty_generate(plain), JSON.pretty_generate(inner))
+    assert_equal(<<~JSON.chomp, JSON.pretty_generate({'a' => inner, 'c' => [inner]}))
+      {
+        "a": {
+          "b": [
+            1,
+            {
+              "value": [
+                2
+              ]
+            }
+          ]
+        },
+        "c": [
+          {
+            "b": [
+              1,
+              {
+                "value": [
+                  2
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    JSON
+  end
+
   def test_buffer_initial_length
     s = JSON.state.new
     assert_equal 1024, s.buffer_initial_length

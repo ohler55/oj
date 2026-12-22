@@ -76,6 +76,11 @@ module JSON
             @attrs[:buffer_initial_length] = len
           end
 
+          # Called for every to_json when indenting so avoid method_missing.
+          def depth=(depth)
+            @attrs[:depth] = depth
+          end
+
           # Replaces the Object.respond_to?() method.
           # @param [Symbol] m method symbol
           # @return [Boolean] true for any method that matches an instance

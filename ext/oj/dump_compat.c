@@ -100,11 +100,16 @@ static void dump_values_array(VALUE *values, int depth, Out out) {
     }
 }
 
-static void dump_to_json(VALUE obj, Out out) {
+static void dump_to_json(VALUE obj, int depth, Out out) {
     volatile VALUE rs;
     const char    *s;
     size_t         len;
 
+    // The depth is only needed to indent what to_json returns.
+    if (out->opts->dump_opts.json_state && 0 < out->opts->dump_opts.indent_size) {
+        out->state_changed = true;
+        oj_set_state_depth(*out->argv, depth);
+    }
     TRACE(out->opts->trace, "to_json", obj, 0, TraceRubyIn);
     if (0 == rb_obj_method_arity(obj, oj_to_json_id)) {
         rs = rb_funcall(obj, oj_to_json_id, 0);
@@ -134,7 +139,7 @@ static void dump_array(VALUE a, int depth, Out out, bool as_ok) {
         return;
     }
     if (as_ok && !oj_use_array_alt && rb_obj_class(a) != rb_cArray && rb_respond_to(a, oj_to_json_id)) {
-        dump_to_json(a, out);
+        dump_to_json(a, depth, out);
         return;
     }
     cnt         = RARRAY_LEN(a);
@@ -666,7 +671,7 @@ static void dump_hash(VALUE obj, int depth, Out out, bool as_ok) {
         return;
     }
     if (as_ok && !oj_use_hash_alt && rb_obj_class(obj) != rb_cHash && rb_respond_to(obj, oj_to_json_id)) {
-        dump_to_json(obj, out);
+        dump_to_json(obj, depth, out);
         return;
     }
     cnt = (int)RHASH_SIZE(obj);
@@ -716,7 +721,7 @@ static void dump_obj(VALUE obj, int depth, Out out, bool as_ok) {
         return;
     }
     if (as_ok && rb_respond_to(obj, oj_to_json_id)) {
-        dump_to_json(obj, out);
+        dump_to_json(obj, depth, out);
         return;
     }
     // Nothing else matched so encode as a JSON object with Ruby obj members
@@ -764,7 +769,7 @@ static bool class_has_own_to_json(VALUE obj, Out out) {
 // classes are still dumped as their names by default.
 static void dump_class(VALUE obj, int depth, Out out, bool as_ok) {
     if (as_ok && Yes == out->opts->to_json && class_has_own_to_json(obj, out)) {
-        dump_to_json(obj, out);
+        dump_to_json(obj, depth, out);
         return;
     }
     oj_dump_class(obj, depth, out, as_ok);
@@ -792,7 +797,7 @@ static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
         return;
     }
     if (as_ok && rb_respond_to(obj, oj_to_json_id)) {
-        dump_to_json(obj, out);
+        dump_to_json(obj, depth, out);
 
         return;
     }
@@ -908,22 +913,6 @@ static DumpFunc compat_funcs[] = {
     oj_dump_fixnum,  // RUBY_T_FIXNUM = 0x15,
 };
 
-static void set_state_depth(VALUE state, int depth) {
-    if (0 == rb_const_defined(rb_cObject, rb_intern("JSON"))) {
-        rb_require("oj/json");
-    }
-    {
-        VALUE json_module = rb_const_get_at(rb_cObject, rb_intern("JSON"));
-        VALUE ext         = rb_const_get(json_module, rb_intern("Ext"));
-        VALUE generator   = rb_const_get(ext, rb_intern("Generator"));
-        VALUE state_class = rb_const_get(generator, rb_intern("State"));
-
-        if (state_class == rb_obj_class(state)) {
-            rb_funcall(state, rb_intern("depth="), 1, INT2NUM(depth));
-        }
-    }
-}
-
 void oj_dump_compat_val(VALUE obj, int depth, Out out, bool as_ok) {
     int type = rb_type(obj);
 
@@ -935,7 +924,12 @@ void oj_dump_compat_val(VALUE obj, int depth, Out out, bool as_ok) {
     if (out->opts->dump_opts.max_depth <= depth) {
         if (RUBY_T_ARRAY == type || RUBY_T_HASH == type) {
             if (0 < out->argc) {
-                set_state_depth(*out->argv, depth);
+                // Like the json gem, obj.to_json(state) leaves the depth in the
+                // state while JSON.generate(obj, state) does not.
+                if (Yes == out->opts->to_json) {
+                    out->state_changed = true;
+                }
+                oj_set_state_depth(*out->argv, depth);
             }
             raise_json_err("Too deeply nested", "NestingError");
         }

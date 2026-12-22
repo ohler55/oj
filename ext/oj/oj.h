@@ -121,6 +121,8 @@ typedef struct _dumpOpts {
     int         max_depth;
     const char *only;
     const char *except;
+    int         depth;       // depth to start at, from a JSON::State
+    bool        json_state;  // the options came from a JSON::State
 } *DumpOpts;
 
 typedef struct _options {
@@ -203,6 +205,7 @@ typedef struct _out {
     ROptTable ropts;
     VALUE     to_json_class;      // compat: last class or module checked for its own to_json, or Qundef
     bool      to_json_class_own;  // compat: to_json_class has a to_json of its own
+    bool      state_changed;      // compat: the depth of the JSON::State in argv has to be put back
 } *Out;
 
 typedef struct _strWriter {
@@ -297,6 +300,7 @@ extern VALUE oj_define_mimic_json(int argc, VALUE *argv, VALUE self);
 extern VALUE oj_mimic_generate(int argc, VALUE *argv, VALUE self);
 extern VALUE oj_mimic_pretty_generate(int argc, VALUE *argv, VALUE self);
 extern void  oj_parse_mimic_dump_options(VALUE ropts, Options copts);
+extern void  oj_set_state_depth(VALUE state, int depth);
 
 extern VALUE oj_mimic_parse(int argc, VALUE *argv, VALUE self);
 extern VALUE oj_get_json_err_class(const char *err_classname);

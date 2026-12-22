@@ -1407,6 +1407,64 @@ class CompatJuice < Minitest::Test
     Oj.default_options = orig
   end
 
+  # A to_json gets the depth it is called at in the state, for both the
+  # JSON::State of the json gem and the one of Oj, and the caller gets the state
+  # back the way it was.
+  def test_mimic_state_depth
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    code = <<~'RUBY'
+      require 'oj'
+      Oj.mimic_JSON
+      class SubArray < Array; end
+      class Depth
+        def to_json(state, *)
+          state.depth.to_s
+        end
+      end
+      class Generate
+        def to_json(*args)
+          JSON.generate([3], *args)
+        end
+      end
+      class Fail
+        def to_json(*)
+          raise 'failed'
+        end
+      end
+      def try
+        yield
+      rescue StandardError => e
+        e.class.name
+      end
+      state = JSON::State.new(indent: ' ', array_nl: "\n", max_nesting: 5)
+      lines = []
+      lines << JSON.generate([Depth.new, [Depth.new], Depth.new], state) << state.depth
+      lines << JSON.generate([[Generate.new]], state) << state.depth
+      lines << try { JSON.generate([[Fail.new]], state) } << state.depth
+      lines << try { JSON.generate([[SubArray[[[[1]]]]]], state) } << state.depth
+      lines << try { JSON.generate([[[[[[1]]]]]], state) } << state.depth
+      state.depth = 2
+      lines << JSON.generate([SubArray[1]], state) << state.depth
+      lines << [SubArray[1]].to_json(state) << state.depth
+      print lines.map(&:to_s).map(&:inspect).join("\n")
+    RUBY
+    prefixes = ['']
+    # The json of TruffleRuby has a JSON::State that is not the State Oj uses.
+    prefixes << "require 'json'\n" unless RUBY_ENGINE == 'truffleruby'
+    prefixes.each do |prefix|
+      out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', prefix + code)
+      assert_predicate(status, :success?, err)
+      assert_equal(["[\n 1,\n [\n  2\n ],\n 1\n]", '0',
+                    "[\n [\n  [\n   3\n  ]\n ]\n]", '0',
+                    'RuntimeError', '0',
+                    'JSON::NestingError', '0',
+                    'JSON::NestingError', '0',
+                    "[\n   [\n    1\n   ]\n  ]", '2',
+                    "[\n   [\n    1\n   ]\n  ]", '2'].map(&:inspect), out.split("\n"))
+    end
+  end
+
   def test_mimic_json_load_ignores_default_mode
     lib = File.expand_path('../lib', __dir__)
     ext = File.expand_path('../ext', __dir__)
