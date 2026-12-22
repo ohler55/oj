@@ -1706,6 +1706,76 @@ class ObjectJuice < Minitest::Test
     assert_equal(rx, h['b'])
   end
 
+  def test_odd_regexp_non_roundtrippable
+    [
+      Regexp.new("\xff".b),
+      Regexp.new("\xff".b, Regexp::NOENCODING),
+      Regexp.new("\xc3\xa9".b),
+      Regexp.new("\xc3\xa9".b, Regexp::NOENCODING),
+      Regexp.new("\\x80".b),
+      /\x82\xa0/s,
+      /\xa4\xa2/e,
+    ].each do |rx|
+      doc = { 'name' => 'a', 'rx' => rx }
+      [nil, :ascii].each do |escape_mode|
+        opts = { :mode => :object }
+        opts[:escape_mode] = escape_mode if escape_mode
+        json = Oj.dump(doc, opts)
+        assert_equal(%|{"name":"a","rx":{"^o":"Regexp"}}|, json, "#{rx.inspect} (escape_mode: #{escape_mode.inspect})")
+        loaded = Oj.object_load(json)
+        assert_equal('a', loaded['name'], rx.inspect)
+        assert_instance_of(Regexp, loaded['rx'], rx.inspect)
+        assert_raises(TypeError, rx.inspect) { loaded['rx'].source }
+      end
+    end
+
+    # /\xff/n can be rebuilt from its escaped ASCII source and options, so it
+    # keeps the source form.
+    json = Oj.dump(/\xff/n, :mode => :object)
+    assert_equal(%|{"^O":"Regexp","source":"\\\\xff","options":48}|, json)
+    loaded = Oj.object_load(json)
+    assert_equal(/\xff/n, loaded)
+    assert_equal(/\xff/n.options, loaded.options)
+    assert_equal(Encoding::ASCII_8BIT, loaded.encoding)
+  end
+
+  def test_odd_regexp_uninitialized
+    old = %|{"^o":"ObjectJuice::Jam","x":"a","y":{"^o":"Regexp"}}|
+    loaded = Oj.object_load(old)
+    assert_equal('a', loaded.x)
+    assert_instance_of(Regexp, loaded.y)
+    assert_raises(TypeError) { loaded.y.source }
+    assert_equal(old, Oj.dump(loaded, :mode => :object))
+    assert_equal(old, Oj.dump(loaded, :mode => :object, :escape_mode => :ascii))
+    assert_equal(%|{"^o":"Regexp"}|, Oj.dump(Regexp.allocate, :mode => :object))
+  end
+
+  def test_odd_regexp_user_registered
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~'RUBY')
+      require 'oj'
+
+      module CustomRx
+        def self.build(text)
+          text
+        end
+      end
+
+      Oj.register_odd(Regexp, CustomRx, :build, :inspect)
+      puts Oj.dump(Regexp.new("\xff".b), mode: :object)
+      puts Oj.dump(/\x82\xa0/s, mode: :object)
+    RUBY
+    assert(status.success?, err)
+    assert_equal(
+      [
+        %|{"^O":"Regexp","inspect":"/\\\\xFF/"}|,
+        %|{"^O":"Regexp","inspect":"/\\\\x82\\\\xa0/"}|,
+      ],
+      out.lines(chomp: true)
+    )
+  end
+
   def test_odd_xml_time
     str = "2023-01-01T00:00:00Z"
     assert_equal(Time.parse(str), Oj.load('{"^t":"' + str + '"}', mode: :object))
