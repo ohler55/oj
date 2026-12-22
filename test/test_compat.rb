@@ -1199,7 +1199,11 @@ class CompatJuice < Minitest::Test
       lines << JSON(values, allow_nan: true)
       print lines.join("\n")
     RUBY
-    ['', "require 'json'\n"].each do |prefix|
+    prefixes = ['']
+    # The Hash#to_json of TruffleRuby's own json does not take the State that a
+    # to_json gets from Oj, whatever the values are.
+    prefixes << "require 'json'\n" unless RUBY_ENGINE == 'truffleruby'
+    prefixes.each do |prefix|
       out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', prefix + code)
       assert_predicate(status, :success?, err)
       assert_equal(['NaN',
