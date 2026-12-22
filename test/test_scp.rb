@@ -75,6 +75,23 @@ class ScpTest < Minitest::Test
     assert_equal([[:add_value, 12_345]], handler.calls)
   end
 
+  def test_nonempty_input_with_empty_strings_disallowed
+    options = { :mode => :strict, :empty_string => false, :nilnil => false }
+    input = " 42 \n true \n"
+    [input, StringIO.new(input)].each do |source|
+      handler = AllHandler.new
+      Oj.sc_parse(handler, source, options)
+      assert_equal([[:add_value, 42], [:add_value, true]], handler.calls)
+    end
+
+    empty_input = " \n"
+    [empty_input, StringIO.new(empty_input)].each do |source|
+      assert_raises(Oj::ParseError) do
+        Oj.sc_parse(AllHandler.new, source, options)
+      end
+    end
+  end
+
   def test_float
     handler = AllHandler.new()
     json = %{12345.6789}

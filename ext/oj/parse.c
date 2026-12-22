@@ -950,9 +950,9 @@ void oj_parse2(ParseInfo pi) {
         }
         next_non_white(pi);
         if (first) {
-            // If no tokens are consumed (i.e. empty string), throw a parse error
-            // this is the behavior of JSON.parse in both Ruby and JS.
-            if (RB_UNLIKELY('\0' == *pi->cur && No == pi->options.empty_string)) {
+            // A callback stream can reach EOF after yielding a value, while first remains set.
+            // Only reject empty input if no top-level value has completed.
+            if (RB_UNLIKELY('\0' == *pi->cur && !pi->value_parsed && No == pi->options.empty_string)) {
                 oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "unexpected character");
             }
         } else {
@@ -1034,6 +1034,7 @@ void oj_parse2(ParseInfo pi) {
             return;
         }
         if (stack_empty(&pi->stack)) {
+            pi->value_parsed = true;
             if (Qundef != pi->proc) {
                 VALUE args[3];
                 long  len = (pi->cur - pi->json) - start;
@@ -1382,7 +1383,7 @@ oj_pi_parse(int argc, VALUE *argv, ParseInfo pi, char *json, size_t len, int yie
     // raised inside protect_parse (e.g. bad float) flowing into the compat
     // error path.
     if ((0 == line || oj_parse_error_class == rb_obj_class(raised_error(line))) && !err_has(&pi->err) &&
-        Qundef == pi->stack.head->val && stack_empty(&pi->stack) && !empty_ok(pi)) {
+        !pi->value_parsed && Qundef == pi->stack.head->val && stack_empty(&pi->stack) && !empty_ok(pi)) {
         if (No == pi->options.nilnil || (CompatMode == parse_mode(pi) && 0 < pi->cur - pi->json)) {
             oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "Empty input");
         }
