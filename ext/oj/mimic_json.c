@@ -18,7 +18,8 @@ VALUE oj_object_nl_sym;
 VALUE oj_space_before_sym;
 VALUE oj_space_sym;
 
-static VALUE state_class = Qundef;
+static VALUE state_class    = Qundef;
+static VALUE allow_nan_opts = Qundef;  // the options of the State for JSON.dump
 
 // mimic JSON documentation
 
@@ -187,22 +188,12 @@ static int mimic_limit_arg(VALUE a) {
     return NUM2INT(a);
 }
 
-/* Document-method: dump
- * call-seq: dump(obj, anIO=nil, limit=nil)
- *
- * Encodes an object as a JSON String.
- *
- * - *obj* [_Object_] object to convert to encode as JSON
- * - *anIO* [_IO_] an IO that allows writing
- * - *limit* [_Fixnum_] ignored
- *
- * Returns [_String_] a JSON string.
- */
-static VALUE mimic_dump(int argc, VALUE *argv, VALUE self) {
+// JSON.dump, JSON() and JSON[] differ only in what they do with NaN and
+// Infinity.
+static VALUE dump_with_nan(int argc, VALUE *argv, NanDump nan_dump) {
     struct _out     out;
     struct _options copts = oj_default_options;
     VALUE           rstr;
-    volatile VALUE  state_opts;
     VALUE           active_hack[1];
 
     rb_check_arity(argc, 1, UNLIMITED_ARGUMENTS);
@@ -220,7 +211,7 @@ static VALUE mimic_dump(int argc, VALUE *argv, VALUE self) {
     }
     */
     copts.dump_opts.max_depth = MAX_DEPTH;  // when using dump there is no limit
-    copts.dump_opts.nan_dump  = WordNan;    // nor are NaN and Infinity an error
+    copts.dump_opts.nan_dump  = nan_dump;
     out.omit_nil              = copts.dump_opts.omit_nil;
 
     if (2 <= argc) {
@@ -244,10 +235,12 @@ static VALUE mimic_dump(int argc, VALUE *argv, VALUE self) {
     // default ::JSON::State argument is passed in. Basically a hack to get
     // around the active support hack so two wrongs make a right this time.
     // A to_json that passes the state on should accept NaN and Infinity too.
-    state_opts = rb_hash_new();
-    rb_hash_aset(state_opts, oj_allow_nan_sym, Qtrue);
-    active_hack[0] = rb_funcall(state_class, oj_new_id, 1, state_opts);
-    rstr           = oj_dump_obj_to_str(*argv, &copts, &out, 1, active_hack);
+    if (WordNan == nan_dump) {
+        active_hack[0] = rb_funcall(state_class, oj_new_id, 1, allow_nan_opts);
+    } else {
+        active_hack[0] = rb_funcall(state_class, oj_new_id, 0);
+    }
+    rstr = oj_dump_obj_to_str(*argv, &copts, &out, 1, active_hack);
     if (2 <= argc && Qnil != argv[1] && rb_respond_to(argv[1], oj_write_id)) {
         VALUE io = argv[1];
         VALUE args[1];
@@ -257,6 +250,31 @@ static VALUE mimic_dump(int argc, VALUE *argv, VALUE self) {
         rstr = io;
     }
     return rstr;
+}
+
+/* Document-method: dump
+ * call-seq: dump(obj, anIO=nil, limit=nil)
+ *
+ * Encodes an object as a JSON String.
+ *
+ * - *obj* [_Object_] object to convert to encode as JSON
+ * - *anIO* [_IO_] an IO that allows writing
+ * - *limit* [_Fixnum_] ignored
+ *
+ * Returns [_String_] a JSON string.
+ */
+static VALUE mimic_dump(int argc, VALUE *argv, VALUE self) {
+    NanDump nan_dump = WordNan;
+    int     i;
+
+    // The json gem takes the options in place of the IO, in place of the
+    // limit, or after both.
+    for (i = 1; i < argc; i++) {
+        if (T_HASH == rb_type(argv[i]) && !RTEST(rb_hash_lookup2(argv[i], oj_allow_nan_sym, Qtrue))) {
+            nan_dump = RaiseNan;
+        }
+    }
+    return dump_with_nan(argc, argv, nan_dump);
 }
 
 // This is the signature for the hash_foreach callback also.
@@ -349,7 +367,7 @@ static VALUE mimic_dump_load(int argc, VALUE *argv, VALUE self) {
     if (T_STRING == rb_type(*argv)) {
         return mimic_load(argc, argv, self);
     }
-    return oj_mimic_generate(argc, argv, self);
+    return dump_with_nan(argc, argv, oj_default_options.dump_opts.nan_dump);
 }
 
 static VALUE mimic_generate_core(int argc, VALUE *argv, Options copts) {
@@ -855,6 +873,13 @@ void oj_mimic_json_methods(VALUE json) {
     // Pull in the JSON::State mimic file.
     rb_global_variable(&state_class);
     state_class = rb_const_get_at(generator, rb_intern("State"));
+
+    if (Qundef == allow_nan_opts) {
+        rb_global_variable(&allow_nan_opts);
+        allow_nan_opts = rb_hash_new();
+        rb_hash_aset(allow_nan_opts, oj_allow_nan_sym, Qtrue);
+        rb_obj_freeze(allow_nan_opts);
+    }
 }
 
 /* Document-module: JSON

@@ -1182,6 +1182,13 @@ class CompatJuice < Minitest::Test
           {'v' => Float::NAN}.to_json(*a)
         end
       end
+      class Spy
+        attr_reader :arg
+        def to_json(*a)
+          @arg = a.first
+          '1'
+        end
+      end
       def try
         yield
       rescue JSON::GeneratorError
@@ -1196,7 +1203,15 @@ class CompatJuice < Minitest::Test
       lines << try { JSON(values) }
       lines << try { JSON[values] }
       lines << try { values.to_json }
-      lines << JSON(values, allow_nan: true)
+      io = StringIO.new
+      lines << try { JSON.dump(values, allow_nan: false) }
+      lines << try { JSON.dump(values, io, allow_nan: false) }
+      lines << try { JSON.dump(values, io, 5, allow_nan: false) }
+      lines << try { JSON.dump([Wrap.new], allow_nan: false) }
+      lines << io.string.inspect
+      spy = Spy.new
+      JSON.dump([spy])
+      lines << spy.arg.instance_of?(JSON.state) << spy.arg.allow_nan?
       print lines.join("\n")
     RUBY
     prefixes = ['']
@@ -1215,8 +1230,48 @@ class CompatJuice < Minitest::Test
                     'GeneratorError',
                     'GeneratorError',
                     'GeneratorError',
-                    '[NaN,Infinity,-Infinity]'], out.split("\n"))
+                    'GeneratorError',
+                    'GeneratorError',
+                    'GeneratorError',
+                    'GeneratorError',
+                    '""',
+                    'true',
+                    'true'], out.split("\n"))
     end
+  end
+
+  # Oj::Rails.mimic_JSON keeps the JSON() of the json gem and leaves the Oj
+  # default options alone. JSON() calls JSON[obj, nil] since json 2.11.0 and
+  # JSON.generate before, so JSON[obj, nil] is checked with every version.
+  def test_rails_mimic_json_function
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~'RUBY')
+      require 'json'
+      require 'oj'
+      Oj::Rails.mimic_JSON
+      class Spy
+        attr_reader :arg
+        def to_json(*a)
+          @arg = a.first
+          '1'
+        end
+      end
+      calls = [->(obj) { JSON[obj, nil] }]
+      calls << ->(obj) { JSON(obj) } if Gem::Version.new('2.11.0') <= Gem::Version.new(JSON::VERSION)
+      calls.each do |call|
+        spy = Spy.new
+        call.([spy])
+        puts spy.arg.instance_of?(JSON.state)
+        begin
+          puts call.(["\xff"]).inspect
+        rescue JSON::GeneratorError
+          puts 'GeneratorError'
+        end
+      end
+    RUBY
+    assert_predicate(status, :success?, err)
+    assert_equal([%w[true GeneratorError]], out.split("\n").each_slice(2).to_a.uniq)
   end
 
   # The json gem adds a to_json to Object. A class or module without a to_json
