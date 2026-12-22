@@ -105,14 +105,21 @@ static void dump_to_json(VALUE obj, int depth, Out out) {
     const char    *s;
     size_t         len;
 
-    // The depth is only needed to indent what to_json returns.
-    if (out->opts->dump_opts.json_state && 0 < out->opts->dump_opts.indent_size) {
-        out->state_changed = true;
-        oj_set_state_depth(*out->argv, depth);
-    }
     TRACE(out->opts->trace, "to_json", obj, 0, TraceRubyIn);
     if (0 == rb_obj_method_arity(obj, oj_to_json_id)) {
         rs = rb_funcall(obj, oj_to_json_id, 0);
+    } else if (out->opts->dump_opts.json_state && 0 < out->opts->dump_opts.indent_size) {
+        // The depth is needed to indent what to_json returns. It is set in a copy
+        // since the State of the caller can be frozen or in use by another thread.
+        VALUE *args = ALLOCA_N(VALUE, out->argc);
+
+        if (Qundef == out->to_json_state) {
+            out->to_json_state = rb_obj_dup(*out->argv);
+        }
+        rb_funcall(out->to_json_state, rb_intern("depth="), 1, INT2NUM(depth));
+        MEMCPY(args, out->argv, VALUE, out->argc);
+        *args = out->to_json_state;
+        rs    = rb_funcall2(obj, oj_to_json_id, out->argc, args);
     } else {
         rs = rb_funcall2(obj, oj_to_json_id, out->argc, out->argv);
     }
@@ -923,14 +930,6 @@ void oj_dump_compat_val(VALUE obj, int depth, Out out, bool as_ok) {
     // raising.
     if (out->opts->dump_opts.max_depth <= depth) {
         if (RUBY_T_ARRAY == type || RUBY_T_HASH == type) {
-            if (0 < out->argc) {
-                // Like the json gem, obj.to_json(state) leaves the depth in the
-                // state while JSON.generate(obj, state) does not.
-                if (Yes == out->opts->to_json) {
-                    out->state_changed = true;
-                }
-                oj_set_state_depth(*out->argv, depth);
-            }
             raise_json_err("Too deeply nested", "NestingError");
         }
     }

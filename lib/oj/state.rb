@@ -40,6 +40,11 @@ module JSON
             @attrs.merge!(opts)
           end
 
+          def initialize_copy(other)
+            super
+            @attrs = @attrs.dup
+          end
+
           def to_h()
             return @attrs.dup
           end

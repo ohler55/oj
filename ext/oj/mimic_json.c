@@ -81,16 +81,10 @@ oj_get_json_err_class(const char *err_classname) {
     return clas;
 }
 
-// Does nothing if state is not a JSON::State.
-void oj_set_state_depth(VALUE state, int depth) {
-    if (Qundef != state_class && state_class == rb_obj_class(state)) {
-        rb_funcall(state, rb_intern("depth="), 1, INT2NUM(depth));
-    }
-}
-
 void oj_parse_mimic_dump_options(VALUE ropts, Options copts) {
     VALUE  v;
     size_t len;
+    bool   no_limit = false;
 
     copts->dump_opts.json_state = (Qundef != state_class && state_class == rb_obj_class(ropts));
     if (T_HASH != rb_type(ropts)) {
@@ -109,20 +103,12 @@ void oj_parse_mimic_dump_options(VALUE ropts, Options copts) {
         copts->dump_opts.max_depth = 100;
     } else if (Qfalse == v || Qnil == v) {
         copts->dump_opts.max_depth = MAX_DEPTH;
+        no_limit                   = true;
     } else if (T_FIXNUM == rb_type(v)) {
         copts->dump_opts.max_depth = NUM2INT(v);
         if (0 >= copts->dump_opts.max_depth) {
             copts->dump_opts.max_depth = MAX_DEPTH;
-        }
-    }
-    // A to_json called while dumping is given the State with the depth reached so
-    // far and carries on from there.
-    v = rb_hash_lookup(ropts, ID2SYM(rb_intern("depth")));
-    if (T_FIXNUM == rb_type(v) && 0 < NUM2INT(v)) {
-        copts->dump_opts.depth = NUM2INT(v);
-        // The size of an indent is calculated as an int.
-        if (INT_MAX / 32 < copts->dump_opts.depth) {
-            rb_raise(rb_eArgError, "depth is too large.");
+            no_limit                   = true;
         }
     }
     if (Qnil != (v = rb_hash_lookup(ropts, oj_allow_nan_sym))) {
@@ -186,6 +172,20 @@ void oj_parse_mimic_dump_options(VALUE ropts, Options copts) {
         strcpy(copts->dump_opts.array_nl, StringValuePtr(v));
         copts->dump_opts.array_size = (uint8_t)len;
         copts->dump_opts.use        = true;
+    }
+    // A to_json called while dumping is given a State with the depth reached so
+    // far and carries on from there. Only an indent needs it.
+    v = rb_hash_lookup(ropts, ID2SYM(rb_intern("depth")));
+    if (0 < copts->dump_opts.indent_size && T_FIXNUM == rb_type(v) && 0 < NUM2INT(v)) {
+        copts->dump_opts.depth = NUM2INT(v);
+        // The size of an indent is calculated as an int.
+        if (INT_MAX / 32 < copts->dump_opts.depth) {
+            rb_raise(rb_eArgError, "depth is too large.");
+        }
+        if (no_limit) {
+            // MAX_DEPTH only guards the stack, so each to_json gets all of it.
+            copts->dump_opts.max_depth = MAX_DEPTH + copts->dump_opts.depth;
+        }
     }
     if (Qnil != (v = rb_hash_lookup(ropts, oj_quirks_mode_sym))) {
         copts->quirks_mode = (Qtrue == v) ? Yes : No;

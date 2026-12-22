@@ -1408,8 +1408,8 @@ class CompatJuice < Minitest::Test
   end
 
   # A to_json gets the depth it is called at in the state, for both the
-  # JSON::State of the json gem and the one of Oj, and the caller gets the state
-  # back the way it was.
+  # JSON::State of the json gem and the one of Oj. The State of the caller is
+  # left alone, so it can be frozen, shared by threads and used after an error.
   def test_mimic_state_depth
     lib = File.expand_path('../lib', __dir__)
     ext = File.expand_path('../ext', __dir__)
@@ -1432,10 +1432,23 @@ class CompatJuice < Minitest::Test
           raise 'failed'
         end
       end
+      class Slow
+        def to_json(*args)
+          STARTED << true
+          GO.pop
+          [1].to_json(*args)
+        end
+      end
+      STARTED = Queue.new
+      GO = Queue.new
       def try
         yield
       rescue StandardError => e
         e.class.name
+      end
+      def nest(value, levels)
+        levels.times { value = [value] }
+        value
       end
       state = JSON::State.new(indent: ' ', array_nl: "\n", max_nesting: 5)
       lines = []
@@ -1447,6 +1460,20 @@ class CompatJuice < Minitest::Test
       state.depth = 2
       lines << JSON.generate([SubArray[1]], state) << state.depth
       lines << [SubArray[1]].to_json(state) << state.depth
+      state.depth = 0
+
+      thread = Thread.new { JSON.generate([[Slow.new]], state) }
+      STARTED.pop
+      lines << JSON.generate([1], state)
+      GO << true
+      lines << thread.value << state.depth
+      lines << try { JSON.generate([SubArray[1]], state.freeze) }
+
+      # Without a max_nesting each to_json has the 1000 levels of Oj.
+      deep = nest(SubArray[nest(1, 600)], 600)
+      [0, 1000].each do |max|
+        lines << try { JSON.pretty_generate(deep, max_nesting: max).count('[') }
+      end
       print lines.map(&:to_s).map(&:inspect).join("\n")
     RUBY
     prefixes = ['']
@@ -1461,8 +1488,57 @@ class CompatJuice < Minitest::Test
                     'JSON::NestingError', '0',
                     'JSON::NestingError', '0',
                     "[\n   [\n    1\n   ]\n  ]", '2',
-                    "[\n   [\n    1\n   ]\n  ]", '2'].map(&:inspect), out.split("\n"))
+                    "[\n   [\n    1\n   ]\n  ]", '2',
+                    "[\n 1\n]",
+                    "[\n [\n  [\n   1\n  ]\n ]\n]", '0',
+                    "[\n [\n  1\n ]\n]",
+                    '1201', 'JSON::NestingError'].map(&:inspect), out.split("\n"))
     end
+  end
+
+  # Only with the to_json of Oj. The one of older json gems leaves the depth in
+  # the state after a NestingError.
+  def test_mimic_state_after_nesting_error
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~'RUBY')
+      require 'oj'
+      Oj.mimic_JSON
+      class SubArray < Array; end
+      class Rescue
+        def initialize(value)
+          @value = value
+        end
+
+        def to_json(*args)
+          @value.to_json(*args)
+        rescue JSON::NestingError
+          '"too deep"'
+        end
+      end
+      def try
+        yield
+      rescue JSON::NestingError
+        'NestingError'
+      end
+      cycle = []
+      cycle << cycle
+      obj = [Rescue.new(cycle), SubArray[1]]
+      puts try { JSON.generate(obj) }
+      puts try { JSON.dump(obj) }
+      puts try { JSON.generate(obj, JSON::State.new(indent: ' ')) }
+      ['', ' '].each do |indent|
+        state = JSON::State.new(indent: indent)
+        puts try { cycle.to_json(state) }, try { [1].to_json(state) }
+        puts try { Oj.dump(cycle, state) }, try { [1].to_json(state) }
+      end
+    RUBY
+    assert_predicate(status, :success?, err)
+    assert_equal(['["too deep",[1]]',
+                  '["too deep",[1]]',
+                  '[ "too deep", [  1 ]]',
+                  'NestingError', '[1]', 'NestingError', '[1]',
+                  'NestingError', '[ 1]', 'NestingError', '[ 1]'], out.split("\n"))
   end
 
   def test_mimic_json_load_ignores_default_mode

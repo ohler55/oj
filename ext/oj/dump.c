@@ -885,13 +885,9 @@ static VALUE dump_str_body(VALUE a) {
     return rb_utf8_str_new_cstr(arg->out->buf);
 }
 
-static VALUE out_free_ensure(VALUE v) {
-    Out out = (Out)v;
+static VALUE out_free_ensure(VALUE out) {
+    oj_out_free((Out)out);
 
-    oj_out_free(out);
-    if (out->state_changed) {
-        oj_set_state_depth(*out->argv, out->opts->dump_opts.depth);
-    }
     return Qnil;
 }
 
@@ -1552,7 +1548,7 @@ void oj_out_init(Out out) {
     out->key_filter_off = false;
     out->circ_cache     = NULL;
     out->to_json_class  = Qundef;
-    out->state_changed  = false;
+    out->to_json_state  = Qundef;
 }
 
 void oj_out_free(Out out) {

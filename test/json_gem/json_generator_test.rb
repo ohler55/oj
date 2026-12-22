@@ -260,7 +260,7 @@ class JSONGeneratorTest < Test::Unit::TestCase
       s = JSON.state.new
       assert_equal 0, s.depth
       assert_raise(JSON::NestingError) { ary.to_json(s) }
-      assert_equal 100, s.depth
+      assert_equal(REAL_JSON_GEM ? 100 : 0, s.depth)
     end
   end
 
