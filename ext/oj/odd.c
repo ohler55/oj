@@ -101,6 +101,26 @@ void oj_odd_init(void) {
     odd->create_op  = rational_id;
     odd->attr_cnt   = 2;
 
+    // Complex
+    odd   = odd_create();
+    np    = odd->attr_names;
+    *np++ = "real";
+    *np++ = "imag";
+    *np   = 0;
+    set_class(odd, "Complex");
+    odd->create_obj = rb_cObject;
+    odd->create_op  = rb_intern("Complex");
+    odd->attr_cnt   = 2;
+
+    // Regexp
+    odd   = odd_create();
+    np    = odd->attr_names;
+    *np++ = "source";
+    *np++ = "options";
+    *np   = 0;
+    set_class(odd, "Regexp");
+    odd->attr_cnt = 2;
+
     // Date
     odd   = odd_create();
     np    = odd->attr_names;
