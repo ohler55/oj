@@ -84,10 +84,11 @@ class ScpTest < Minitest::Test
       assert_equal([[:add_value, 42], [:add_value, true]], handler.calls)
     end
 
-    empty_input = " \n"
-    [empty_input, StringIO.new(empty_input)].each do |source|
-      assert_raises(Oj::ParseError) do
-        Oj.sc_parse(AllHandler.new, source, options)
+    [" \n", "/* comment */"].each do |empty_input|
+      [empty_input, StringIO.new(empty_input)].each do |source|
+        assert_raises(Oj::ParseError) do
+          Oj.sc_parse(AllHandler.new, source, options)
+        end
       end
     end
   end

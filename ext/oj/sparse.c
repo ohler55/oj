@@ -830,7 +830,10 @@ void oj_sparse2(ParseInfo pi) {
             return;
         }
         if (stack_empty(&pi->stack)) {
-            pi->value_parsed = true;
+            // A top-level comment also leaves the stack empty.
+            if ('/' != c) {
+                pi->value_parsed = true;
+            }
             if (Qundef != pi->proc) {
                 VALUE args[3];
                 long  len = pi->rd.pos - start;
