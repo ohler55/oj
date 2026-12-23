@@ -1,10 +1,14 @@
 // Copyright (c) 2012, 2017 Peter Ohler. All rights reserved.
 // Licensed under the MIT License. See LICENSE file in the project root for license details.
 
+#include <math.h>
+
 #include "dump.h"
 #include "mem.h"
 #include "odd.h"
 #include "trace.h"
+
+#define OJ_INFINITY (1.0 / 0.0)
 
 static const char hex_chars[17] = "0123456789abcdef";
 
@@ -572,6 +576,81 @@ static bool regexp_dumpable(VALUE obj) {
     return Qtrue == rb_rescue2(check_regexp_cb, obj, check_regexp_rescue, Qnil, rb_eStandardError, (VALUE)0);
 }
 
+static bool is_decimal_number(const char *s, size_t len) {
+    const char *end = s + len;
+
+    if (s < end && '-' == *s) {
+        s++;
+    }
+    if (s >= end || *s < '0' || '9' < *s) {
+        return false;
+    }
+    while (s < end && '0' <= *s && *s <= '9') {
+        s++;
+    }
+    if (s < end && '.' == *s) {
+        s++;
+        if (s >= end || *s < '0' || '9' < *s) {
+            return false;
+        }
+        while (s < end && '0' <= *s && *s <= '9') {
+            s++;
+        }
+    }
+    if (s < end && ('e' == *s || 'E' == *s)) {
+        s++;
+        if (s < end && ('+' == *s || '-' == *s)) {
+            s++;
+        }
+        if (s >= end || *s < '0' || '9' < *s) {
+            return false;
+        }
+        while (s < end && '0' <= *s && *s <= '9') {
+            s++;
+        }
+    }
+    return s == end;
+}
+
+static bool float_part_dumpable(VALUE obj, Out out) {
+    char   buf[64];
+    double d = rb_num2dbl(obj);
+    size_t cnt;
+
+    if (0.0 == d || OJ_INFINITY == d || -OJ_INFINITY == d || isnan(d) || 0 == out->opts->float_prec) {
+        return true;
+    }
+    if (-9223372036854775808.0 <= d && d < 9223372036854775808.0 && d == (double)(long long int)d) {
+        return true;
+    }
+    cnt = oj_dump_float_printf(buf, sizeof(buf), obj, d, out->opts->float_fmt);
+    return is_decimal_number(buf, cnt);
+}
+
+static bool complex_part_dumpable(VALUE part, Out out) {
+    switch (rb_type(part)) {
+    case T_FIXNUM:
+    case T_BIGNUM:
+    case T_RATIONAL: return true;
+    case T_FLOAT: return float_part_dumpable(part, out);
+    default:
+        if (oj_bigdecimal_class == rb_obj_class(part)) {
+            return Qtrue == rb_funcall(part, rb_intern("finite?"), 0);
+        }
+        return false;
+    }
+}
+
+// The loader rebuilds a built-in Complex via Complex(real, imag). Fall back to
+// {"^o":"Complex"} when either part is not an Integer, Rational, finite
+// BigDecimal, or a Float formatted as a single complete decimal number, so
+// values like BigDecimal('NaN'), custom Numeric subclasses, or float formats
+// like '%a' / '%g.' do not make the document unreadable.
+static bool complex_dumpable(VALUE obj, Out out) {
+    return complex_part_dumpable(rb_funcall(obj, rb_intern("real"), 0), out) &&
+           complex_part_dumpable(rb_funcall(obj, rb_intern("imag"), 0), out);
+}
+
 static void dump_obj_attrs(VALUE obj, VALUE clas, slot_t id, int depth, Out out) {
     size_t size = 0;
     int    d2   = depth + 1;
@@ -579,7 +658,8 @@ static void dump_obj_attrs(VALUE obj, VALUE clas, slot_t id, int depth, Out out)
     Odd    odd;
 
     if (0 != (odd = oj_get_odd(clas))) {
-        if (T_REGEXP != type || !oj_is_builtin_regexp_odd(odd) || regexp_dumpable(obj)) {
+        if ((T_REGEXP != type || !oj_is_builtin_regexp_odd(odd) || regexp_dumpable(obj)) &&
+            (T_COMPLEX != type || !oj_is_builtin_complex_odd(odd) || complex_dumpable(obj, out))) {
             dump_odd(obj, odd, clas, depth + 1, out);
             return;
         }

@@ -7,8 +7,9 @@
 
 #include "mem.h"
 
-static Odd odds       = NULL;
-static Odd regexp_odd = NULL;
+static Odd odds        = NULL;
+static Odd complex_odd = NULL;
+static Odd regexp_odd  = NULL;
 static ID  sec_id;
 static ID  sec_fraction_id;
 static ID  to_f_id;
@@ -112,6 +113,7 @@ void oj_odd_init(void) {
     odd->create_obj = rb_cObject;
     odd->create_op  = rb_intern("Complex");
     odd->attr_cnt   = 2;
+    complex_odd     = odd;
 
     // Regexp
     odd   = odd_create();
@@ -272,6 +274,10 @@ void oj_reg_odd(VALUE clas, VALUE create_object, VALUE create_method, int mcnt, 
     *ap       = 0;
     odd->next = odds;
     odds      = odd;
+}
+
+bool oj_is_builtin_complex_odd(Odd odd) {
+    return NULL != odd && odd == complex_odd;
 }
 
 bool oj_is_builtin_regexp_odd(Odd odd) {

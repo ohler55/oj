@@ -1666,6 +1666,80 @@ class ObjectJuice < Minitest::Test
     assert_equal(c, h['b'])
   end
 
+  def test_odd_complex_non_roundtrippable
+    skip 'TruffleRuby can not load legacy Complex' if 'truffleruby' == RUBY_ENGINE
+
+    nan = BigDecimal('NaN')
+    inf = BigDecimal('Infinity')
+    ninf = BigDecimal('-Infinity')
+    num = Class.new(Numeric).new
+
+    [
+      ['BigDecimal NaN with bigdecimal_as_decimal: false', Complex(nan, 1), { :bigdecimal_as_decimal => false }, {}],
+      ['BigDecimal Infinity with bigdecimal_as_decimal: false, nan: :null', Complex(inf, 1), { :bigdecimal_as_decimal => false, :nan => :null }, {}],
+      ['BigDecimal -Infinity with bigdecimal_as_decimal: false, nan: :null', Complex(ninf, 1), { :bigdecimal_as_decimal => false, :nan => :null }, {}],
+      ['BigDecimal NaN with allow_nan: false', Complex(nan, 1), {}, { :allow_nan => false }],
+      ['BigDecimal Infinity with allow_nan: false', Complex(inf, 1), {}, { :allow_nan => false }],
+      ['BigDecimal -Infinity with allow_nan: false', Complex(ninf, 1), {}, { :allow_nan => false }],
+      ['Float real with float_format: %a', Complex(1.5, 1), { :float_format => '%a' }, {}],
+      ['Float imag with float_format: %a', Complex(1, 1.5), { :float_format => '%a' }, {}],
+      ['Float with float_format: %g.', Complex(1.5, 1), { :float_format => '%g.' }, {}],
+      ['Float with float_format: %#.0f', Complex(1.5, 1), { :float_format => '%#.0f' }, {}],
+      ['Float with float_format: %%', Complex(1.5, 1), { :float_format => '%%' }, {}],
+      ['Float with float_format: %g,2', Complex(1.5, 1), { :float_format => '%g,2' }, {}],
+      ['Float with float_format: %g}', Complex(1.5, 1), { :float_format => '%g}' }, {}],
+      ['Numeric subclass real', Complex(num, 1), {}, {}],
+      ['Numeric subclass imag', Complex(1, num), {}, {}],
+      ['Numeric subclass both with circular: true', Complex(num, num), { :circular => true }, { :circular => true }],
+    ].each do |label, c, dump_opts, load_opts|
+      json = Oj.dump({ 'name' => 'a', 'c' => c }, { :mode => :object }.merge(dump_opts))
+      expected_json = dump_opts[:circular] ? %|{"^i":1,"name":"a","c":{"^o":"Complex"}}| : %|{"name":"a","c":{"^o":"Complex"}}|
+      assert_equal(expected_json, json, label)
+      loaded = Oj.object_load(json, load_opts)
+      assert_equal({ 'name' => 'a', 'c' => Complex(0, 0) }, loaded, label)
+    end
+
+    # Finite BigDecimal and Floats formatted as decimal numbers still use ^O.
+    [
+      [Complex(BigDecimal('1.5'), BigDecimal('-2.5')), {}, {}],
+      [Complex(BigDecimal('1.5'), 1), { :bigdecimal_as_decimal => false }, {}],
+      [Complex(1.5, -2.5), { :float_format => '%e' }, {}],
+      [Complex(1.0, 2.0), { :float_format => '%a' }, {}],
+      [Complex(1.5, 1), { :float_precision => 0 }, {}],
+    ].each do |c, dump_opts, load_opts|
+      json = Oj.dump(c, { :mode => :object }.merge(dump_opts))
+      assert_match(/\A\{"\^O":"Complex",/, json, "#{c.inspect} #{dump_opts.inspect}")
+      assert_equal(c, Oj.object_load(json, load_opts), "#{c.inspect} #{dump_opts.inspect}")
+    end
+  end
+
+  def test_odd_complex_user_registered
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~'RUBY')
+      require 'oj'
+      require 'bigdecimal'
+
+      module CustomComplex
+        def self.build(text)
+          text
+        end
+      end
+
+      Oj.register_odd(Complex, CustomComplex, :build, :to_s)
+      puts Oj.dump(Complex(BigDecimal('NaN'), 1), mode: :object)
+      puts Oj.dump(Complex(1.5, 1), mode: :object, float_format: '%a')
+    RUBY
+    assert(status.success?, err)
+    assert_equal(
+      [
+        %|{"^O":"Complex","to_s":"NaN+1i"}|,
+        %|{"^O":"Complex","to_s":"1.5+1i"}|,
+      ],
+      out.lines(chomp: true)
+    )
+  end
+
   def test_odd_regexp
     json = Oj.dump(/abc/i, :mode => :object)
     assert_equal(%|{"^O":"Regexp","source":"abc","options":1}|, json)
