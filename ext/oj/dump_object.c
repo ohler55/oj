@@ -516,17 +516,47 @@ static void dump_odd(VALUE obj, Odd odd, VALUE clas, int depth, Out out) {
 }
 
 // The loader rebuilds a built-in Regexp from its source as UTF-8 and its
-// options. Verify that a non-UTF-8/US-ASCII Regexp can actually be encoded as
-// UTF-8 and compiled back (this also rejects uninitialized Regexps, whose
-// encoding is ASCII-8BIT and whose source/options raise TypeError).
+// options. Verify that a non-UTF-8 Regexp can actually be encoded as UTF-8 and
+// compiled back (this also rejects uninitialized Regexps, whose encoding is
+// ASCII-8BIT and whose source/options raise TypeError). For US-ASCII Regexps,
+// only run the check when the source contains a hex, meta, control, or octal
+// escape (\x, \M, \c, \C, \2, \3) that can denote a byte invalid in UTF-8,
+// avoiding recompiling common regexps like /\A\d+\z/.
 // rb_str_encode() is used instead of oj_str_to_utf8() so ASCII-only sources
 // like /\x82\xa0/s are checked as UTF-8 and non-ASCII binary bytes like "\xff"
 // fail conversion rather than being passed through unchanged.
-static VALUE check_regexp_cb(VALUE obj) {
-    VALUE src  = rb_funcall(obj, rb_intern("source"), 0);
-    VALUE opts = rb_funcall(obj, rb_intern("options"), 0);
+static bool has_byte_escape(VALUE src) {
+    const char *s   = RSTRING_PTR(src);
+    const char *end = s + RSTRING_LEN(src);
 
-    src = rb_str_encode(src, rb_enc_from_encoding(oj_utf8_encoding), 0, Qnil);
+    while (s < end) {
+        if ('\\' == *s++) {
+            if (s >= end) {
+                break;
+            }
+            switch (*s++) {
+            case 'x':
+            case 'M':
+            case 'c':
+            case 'C':
+            case '2':
+            case '3': return true;
+            default: break;
+            }
+        }
+    }
+    return false;
+}
+
+static VALUE check_regexp_cb(VALUE obj) {
+    VALUE src = rb_funcall(obj, rb_intern("source"), 0);
+    VALUE opts;
+
+    if (oj_usascii_encoding_index == RB_ENCODING_GET(obj) && !has_byte_escape(src)) {
+        return Qtrue;
+    }
+    opts = rb_funcall(obj, rb_intern("options"), 0);
+    src  = rb_str_encode(src, rb_enc_from_encoding(oj_utf8_encoding), 0, Qnil);
     rb_funcall(rb_cRegexp, oj_new_id, 2, src, opts);
     return Qtrue;
 }
@@ -536,9 +566,7 @@ static VALUE check_regexp_rescue(VALUE arg, VALUE err) {
 }
 
 static bool regexp_dumpable(VALUE obj) {
-    int idx = RB_ENCODING_GET(obj);
-
-    if (oj_utf8_encoding_index == idx || oj_usascii_encoding_index == idx) {
+    if (oj_utf8_encoding_index == RB_ENCODING_GET(obj)) {
         return true;
     }
     return Qtrue == rb_rescue2(check_regexp_cb, obj, check_regexp_rescue, Qnil, rb_eStandardError, (VALUE)0);

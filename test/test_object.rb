@@ -1715,6 +1715,12 @@ class ObjectJuice < Minitest::Test
       Regexp.new("\xc3\xa9".b),
       Regexp.new("\xc3\xa9".b, Regexp::NOENCODING),
       Regexp.new("\\x80".b),
+      Regexp.new("\\xff".encode('US-ASCII')),
+      Regexp.new("\\M-a".encode('US-ASCII')),
+      Regexp.new("\\c\\M-a".encode('US-ASCII')),
+      Regexp.new("\\C-\\M-a".encode('US-ASCII')),
+      Regexp.new("\\200".encode('US-ASCII')),
+      Regexp.new("\\377".encode('US-ASCII')),
       /\x82\xa0/s,
       /\xa4\xa2/e,
     ].each do |rx|
@@ -1739,6 +1745,17 @@ class ObjectJuice < Minitest::Test
     assert_equal(/\xff/n, loaded)
     assert_equal(/\xff/n.options, loaded.options)
     assert_equal(Encoding::ASCII_8BIT, loaded.encoding)
+
+    # US-ASCII regexps with valid byte escapes or literal backslash-x also
+    # keep the source form.
+    [
+      Regexp.new("\\x41".encode('US-ASCII')),
+      /\\xff/,
+    ].each do |rx|
+      json = Oj.dump(rx, :mode => :object)
+      assert_equal(%|{"^O":"Regexp","source":#{Oj.dump(rx.source)},"options":0}|, json)
+      assert_equal(rx, Oj.object_load(json))
+    end
   end
 
   def test_odd_regexp_uninitialized
