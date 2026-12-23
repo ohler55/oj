@@ -245,6 +245,8 @@ class JSONGeneratorTest < Test::Unit::TestCase
     assert_raise(JSON::GeneratorError) { JSON.fast_generate([JSON::MinusInfinity]) }
     assert_raise(JSON::GeneratorError) { JSON.pretty_generate([JSON::MinusInfinity]) }
     assert_equal "[\n  -Infinity\n]", JSON.pretty_generate([JSON::MinusInfinity], :allow_nan => true)
+    assert_equal '[NaN,Infinity,-Infinity]', JSON.dump([JSON::NaN, JSON::Infinity, JSON::MinusInfinity])
+    assert_raise(JSON::GeneratorError) { JSON([JSON::NaN]) }
   end
 
   def test_depth
