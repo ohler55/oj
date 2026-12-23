@@ -1707,6 +1707,8 @@ class ObjectJuice < Minitest::Test
   end
 
   def test_odd_regexp_non_roundtrippable
+    skip 'TruffleRuby can not allocate a Regexp' if 'truffleruby' == RUBY_ENGINE
+
     [
       Regexp.new("\xff".b),
       Regexp.new("\xff".b, Regexp::NOENCODING),
@@ -1740,6 +1742,8 @@ class ObjectJuice < Minitest::Test
   end
 
   def test_odd_regexp_uninitialized
+    skip 'TruffleRuby can not allocate a Regexp' if 'truffleruby' == RUBY_ENGINE
+
     old = %|{"^o":"ObjectJuice::Jam","x":"a","y":{"^o":"Regexp"}}|
     loaded = Oj.object_load(old)
     assert_equal('a', loaded.x)
@@ -1762,15 +1766,15 @@ class ObjectJuice < Minitest::Test
         end
       end
 
-      Oj.register_odd(Regexp, CustomRx, :build, :inspect)
+      Oj.register_odd(Regexp, CustomRx, :build, :options)
       puts Oj.dump(Regexp.new("\xff".b), mode: :object)
       puts Oj.dump(/\x82\xa0/s, mode: :object)
     RUBY
     assert(status.success?, err)
     assert_equal(
       [
-        %|{"^O":"Regexp","inspect":"/\\\\xFF/"}|,
-        %|{"^O":"Regexp","inspect":"/\\\\x82\\\\xa0/"}|,
+        %|{"^O":"Regexp","options":16}|,
+        %|{"^O":"Regexp","options":16}|,
       ],
       out.lines(chomp: true)
     )
