@@ -71,6 +71,7 @@ typedef struct _parseInfo {
     void (*add_value)(struct _parseInfo *pi, VALUE val);
     VALUE err_class;
     bool  has_callbacks;
+    bool  value_parsed;
     bool  json_load;
     char  parse_mode;
     // read_escaped_str() frees the heap part after each string, before a

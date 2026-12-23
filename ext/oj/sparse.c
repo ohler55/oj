@@ -830,6 +830,10 @@ void oj_sparse2(ParseInfo pi) {
             return;
         }
         if (stack_empty(&pi->stack)) {
+            // A top-level comment also leaves the stack empty.
+            if ('/' != c) {
+                pi->value_parsed = true;
+            }
             if (Qundef != pi->proc) {
                 VALUE args[3];
                 long  len = pi->rd.pos - start;
@@ -920,7 +924,7 @@ oj_pi_sparse(int argc, VALUE *argv, ParseInfo pi, int fd) {
     pi->esc_buf = &esc_buf;
     rb_protect(protect_parse, (VALUE)pi, &line);
     if ((0 == line || oj_parse_error_class == rb_obj_class(raised_error(line))) && !err_has(&pi->err) &&
-        Qundef == pi->stack.head->val && stack_empty(&pi->stack) && !empty_ok(pi)) {
+        !pi->value_parsed && Qundef == pi->stack.head->val && stack_empty(&pi->stack) && !empty_ok(pi)) {
         if (!pi->json_load || No == pi->options.nilnil || No == pi->options.empty_string || 0 < pi->rd.pos ||
             pi->rd.read_failed) {
             oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "Empty input");

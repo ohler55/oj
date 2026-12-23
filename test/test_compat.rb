@@ -677,6 +677,19 @@ class CompatJuice < Minitest::Test
     assert_equal({ 'x' => true, 'y' => 58, 'z' => [1, 2, 3]}, obj)
   end
 
+  def test_comment_only_stream_is_empty
+    comment = '/* comment */'
+    error = assert_raises(EncodingError) { Oj.compat_load(StringIO.new(comment)) }
+    assert_match(/Empty input/, error.message)
+
+    Tempfile.create('oj_comment') do |file|
+      file.write(comment)
+      file.flush
+      error = assert_raises(EncodingError) { Oj.load_file(file.path, mode: :compat) }
+      assert_match(/Empty input/, error.message)
+    end
+  end
+
   # If mimic_JSON has not been called then Oj.dump will call to_json on the
   # top level object only.
   def test_json_object_top
