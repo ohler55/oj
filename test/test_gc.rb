@@ -116,9 +116,9 @@ class GCTest < Minitest::Test
     num = BigDecimal("1.#{'2345678' * 5000}")
     [[obj, :compat], [num, :strict], [num, :null], [num, :wab], [num, :rails]].each do |value, mode|
       GC.stress = false
-      expected = Oj.dump(value, mode: mode)
+      expected = Oj.dump([value], mode: mode)
       GC.stress = true
-      assert_equal(expected, Oj.dump(value, mode: mode), mode)
+      assert_equal(expected, Oj.dump([value], mode: mode), mode)
     end
   end
 
