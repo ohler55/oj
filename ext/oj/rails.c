@@ -224,8 +224,8 @@ static void dump_enumerable(VALUE obj, int depth, Out out, bool as_ok) {
 }
 
 static void dump_bigdecimal(VALUE obj, int depth, Out out, bool as_ok) {
-    volatile VALUE rstr = oj_safe_string_convert(obj);
-    const char    *str  = RSTRING_PTR(rstr);
+    VALUE       rstr = oj_safe_string_convert(obj);
+    const char *str  = RSTRING_PTR(rstr);
 
     if ('I' == *str || 'N' == *str || ('-' == *str && 'I' == str[1])) {
         oj_dump_nil(Qnil, depth, out, false);
@@ -236,6 +236,7 @@ static void dump_bigdecimal(VALUE obj, int depth, Out out, bool as_ok) {
     } else {
         oj_dump_cstr(str, RSTRING_LEN(rstr), 0, 0, out);
     }
+    RB_GC_GUARD(rstr);
 }
 
 static void dump_sec_nano(VALUE obj, int64_t sec, long nsec, Out out) {
@@ -353,9 +354,10 @@ static void dump_timewithzone(VALUE obj, int depth, Out out, bool as_ok) {
 }
 
 static void dump_to_s(VALUE obj, int depth, Out out, bool as_ok) {
-    volatile VALUE rstr = oj_safe_string_convert(obj);
+    VALUE rstr = oj_safe_string_convert(obj);
 
     oj_dump_cstr(RSTRING_PTR(rstr), RSTRING_LEN(rstr), 0, 0, out);
+    RB_GC_GUARD(rstr);
 }
 
 static ID parameters_id = 0;

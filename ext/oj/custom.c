@@ -31,10 +31,11 @@ static void dump_obj_str(VALUE obj, int depth, Out out) {
 }
 
 static void dump_obj_as_str(VALUE obj, int depth, Out out) {
-    volatile VALUE rstr = oj_safe_string_convert(obj);
-    const char    *str  = RSTRING_PTR(rstr);
+    VALUE       rstr = oj_safe_string_convert(obj);
+    const char *str  = RSTRING_PTR(rstr);
 
     oj_dump_cstr(str, RSTRING_LEN(rstr), 0, 0, out);
+    RB_GC_GUARD(rstr);
 }
 
 static void bigdecimal_dump(VALUE obj, int depth, Out out) {
@@ -127,6 +128,7 @@ static void date_dump(VALUE obj, int depth, Out out) {
         case XmlTime:
             v = rb_funcall(obj, rb_intern("iso8601"), 0);
             oj_dump_cstr(RSTRING_PTR(v), RSTRING_LEN(v), 0, 0, out);
+            RB_GC_GUARD(v);
             break;
         case UnixZTime:
             v = rb_funcall(obj, rb_intern("to_time"), 0);
