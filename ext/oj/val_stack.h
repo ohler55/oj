@@ -11,7 +11,7 @@
 #include "odd.h"
 #include "ruby.h"
 
-#define STACK_INC 64
+#define STACK_BASE_CNT 64
 
 typedef enum {
     NEXT_NONE          = 0,
@@ -44,7 +44,7 @@ typedef struct _val {
 #define PAIR_BASE_CNT 64
 
 typedef struct _valStack {
-    struct _val base[STACK_INC];
+    struct _val base[STACK_BASE_CNT];
     VALUE       pbase[PAIR_BASE_CNT];  // initial buffer for pairs
     // Flat key/value pair buffer for hash modes that build each Hash in one
     // rb_hash_bulk_insert at the closing brace instead of one rb_hash_aset
@@ -101,6 +101,7 @@ inline static void stack_cleanup(ValStack stack) {
 inline static void stack_push(ValStack stack, VALUE val, ValNext next) {
     if (stack->end <= stack->tail) {
         size_t      len  = stack->end - stack->head;
+        size_t      cnt  = len * 2;
         size_t      toff = stack->tail - stack->head;
         Val         head = stack->head;
         const char *old  = (const char *)stack->head;
@@ -109,10 +110,10 @@ inline static void stack_push(ValStack stack, VALUE val, ValNext next) {
         // A realloc can trigger a GC that marks the stack, so change the
         // pointers only after it returns.
         if (stack->base == stack->head) {
-            head = OJ_R_ALLOC_N(struct _val, len + STACK_INC);
+            head = OJ_R_ALLOC_N(struct _val, cnt);
             memcpy(head, stack->base, sizeof(struct _val) * len);
         } else {
-            OJ_R_REALLOC_N(head, struct _val, len + STACK_INC);
+            OJ_R_REALLOC_N(head, struct _val, cnt);
         }
         // A key short enough to be kept in the Val itself points into the
         // block that just moved.
@@ -123,7 +124,7 @@ inline static void stack_push(ValStack stack, VALUE val, ValNext next) {
         }
         stack->head = head;
         stack->tail = stack->head + toff;
-        stack->end  = stack->head + len + STACK_INC;
+        stack->end  = stack->head + cnt;
     }
     stack->tail->val       = val;
     stack->tail->next      = next;
