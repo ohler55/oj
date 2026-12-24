@@ -586,6 +586,13 @@ class StrictJuice < Minitest::Test
     end
   end
 
+  def test_exponent_without_digits_in_other_modes
+    ['[1e]', StringIO.new('[1e]')].each do |json|
+      err = assert_raises(Oj::ParseError) { Oj.load(json, mode: :object, bigdecimal_load: :float) }
+      assert_equal('Invalid float', err.message)
+    end
+  end
+
   def test_form_feed_is_not_whitespace
     ["\f1", "1\f", "[\f1]", "[1\f]", "[1\f,2]", %{{\f"a":1}}, %{{"a"\f:1}}, %{{"a":\f1}}, %{{"a":1\f}}].each do |json|
       assert_raises(Oj::ParseError, "#{json.inspect}") {
