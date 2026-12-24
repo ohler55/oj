@@ -1640,6 +1640,238 @@ class ObjectJuice < Minitest::Test
     dump_and_load(DateTime.new(2012, 6, 19, 13, 5, Rational(7_123_456_789, 1_000_000_000)), false)
   end
 
+  def test_odd_complex
+    json = Oj.dump(Complex(1, 2), :mode => :object)
+    assert_equal(%|{"^O":"Complex","real":1,"imag":2}|, json)
+    assert_equal(Complex(1, 2), Oj.object_load(json))
+
+    [
+      Complex(1, 2),
+      Complex(1.5, -2.5),
+      Complex(0, 1),
+      Complex(1, 0),
+      Complex(10**40, -10**40),
+      Complex(Rational(1, 2), Rational(3, 4)),
+    ].each do |c|
+      dump_and_load(c, false)
+    end
+
+    assert_equal(Complex(1, 2), Oj.object_load(%|{"^O":"Complex","imag":2,"real":1}|))
+
+    c = Complex(1, 2)
+    json = Oj.dump({ 'a' => c, 'b' => c }, :mode => :object, :circular => true)
+    refute_match(/\^r/, json)
+    h = Oj.load(json, :mode => :object, :circular => true)
+    assert_equal(c, h['a'])
+    assert_equal(c, h['b'])
+  end
+
+  def test_odd_complex_non_roundtrippable
+    skip 'TruffleRuby can not load legacy Complex' if 'truffleruby' == RUBY_ENGINE
+
+    nan = BigDecimal('NaN')
+    inf = BigDecimal('Infinity')
+    ninf = BigDecimal('-Infinity')
+    num = Class.new(Numeric).new
+
+    [
+      ['BigDecimal NaN with bigdecimal_as_decimal: false', Complex(nan, 1), { :bigdecimal_as_decimal => false }, {}],
+      ['BigDecimal Infinity with bigdecimal_as_decimal: false, nan: :null', Complex(inf, 1), { :bigdecimal_as_decimal => false, :nan => :null }, {}],
+      ['BigDecimal -Infinity with bigdecimal_as_decimal: false, nan: :null', Complex(ninf, 1), { :bigdecimal_as_decimal => false, :nan => :null }, {}],
+      ['BigDecimal NaN with allow_nan: false', Complex(nan, 1), {}, { :allow_nan => false }],
+      ['BigDecimal Infinity with allow_nan: false', Complex(inf, 1), {}, { :allow_nan => false }],
+      ['BigDecimal -Infinity with allow_nan: false', Complex(ninf, 1), {}, { :allow_nan => false }],
+      ['Float real with float_format: %a', Complex(1.5, 1), { :float_format => '%a' }, {}],
+      ['Float imag with float_format: %a', Complex(1, 1.5), { :float_format => '%a' }, {}],
+      ['Float with float_format: %g.', Complex(1.5, 1), { :float_format => '%g.' }, {}],
+      ['Float with float_format: %#.0f', Complex(1.5, 1), { :float_format => '%#.0f' }, {}],
+      ['Float with float_format: %%', Complex(1.5, 1), { :float_format => '%%' }, {}],
+      ['Float with float_format: %g,2', Complex(1.5, 1), { :float_format => '%g,2' }, {}],
+      ['Float with float_format: %g}', Complex(1.5, 1), { :float_format => '%g}' }, {}],
+      ['Numeric subclass real', Complex(num, 1), {}, {}],
+      ['Numeric subclass imag', Complex(1, num), {}, {}],
+      ['Numeric subclass both with circular: true', Complex(num, num), { :circular => true }, { :circular => true }],
+    ].each do |label, c, dump_opts, load_opts|
+      json = Oj.dump({ 'name' => 'a', 'c' => c }, { :mode => :object }.merge(dump_opts))
+      expected_json = dump_opts[:circular] ? %|{"^i":1,"name":"a","c":{"^o":"Complex"}}| : %|{"name":"a","c":{"^o":"Complex"}}|
+      assert_equal(expected_json, json, label)
+      loaded = Oj.object_load(json, load_opts)
+      assert_equal({ 'name' => 'a', 'c' => Complex(0, 0) }, loaded, label)
+    end
+
+    # Finite BigDecimal and Floats formatted as decimal numbers still use ^O.
+    [
+      [Complex(BigDecimal('1.5'), BigDecimal('-2.5')), {}, {}],
+      [Complex(BigDecimal('1.5'), 1), { :bigdecimal_as_decimal => false }, {}],
+      [Complex(1.5, -2.5), { :float_format => '%e' }, {}],
+      [Complex(1.0, 2.0), { :float_format => '%a' }, {}],
+      [Complex(1.5, 1), { :float_precision => 0 }, {}],
+    ].each do |c, dump_opts, load_opts|
+      json = Oj.dump(c, { :mode => :object }.merge(dump_opts))
+      assert_match(/\A\{"\^O":"Complex",/, json, "#{c.inspect} #{dump_opts.inspect}")
+      assert_equal(c, Oj.object_load(json, load_opts), "#{c.inspect} #{dump_opts.inspect}")
+    end
+  end
+
+  def test_odd_complex_user_registered
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~'RUBY')
+      require 'oj'
+      require 'bigdecimal'
+
+      module CustomComplex
+        def self.build(text)
+          text
+        end
+      end
+
+      Oj.register_odd(Complex, CustomComplex, :build, :to_s)
+      puts Oj.dump(Complex(BigDecimal('NaN'), 1), mode: :object)
+      puts Oj.dump(Complex(1.5, 1), mode: :object, float_format: '%a')
+    RUBY
+    assert(status.success?, err)
+    assert_equal(
+      [
+        %|{"^O":"Complex","to_s":"NaN+1i"}|,
+        %|{"^O":"Complex","to_s":"1.5+1i"}|,
+      ],
+      out.lines(chomp: true)
+    )
+  end
+
+  def test_odd_regexp
+    json = Oj.dump(/abc/i, :mode => :object)
+    assert_equal(%|{"^O":"Regexp","source":"abc","options":1}|, json)
+    loaded = Oj.object_load(json)
+    assert_equal(/abc/i, loaded)
+    assert_equal(/abc/i.options, loaded.options)
+    assert_equal(/abc/i.encoding, loaded.encoding)
+    assert(loaded.match?('ABC'))
+
+    [
+      /abc/,
+      /abc/i,
+      /abc/m,
+      /abc/x,
+      /abc/mix,
+      /abc/n,
+      /abc/u,
+      //,
+      Regexp.new("a\nb", Regexp::MULTILINE),
+      Regexp.new("\u3042", Regexp::IGNORECASE),
+      /(?<name>\w+)/,
+      /:foo/,
+      /^r1/,
+      /^i1/,
+    ].each do |rx|
+      rt = dump_and_load(rx, false)
+      assert_equal(rx.options, rt.options, rx.inspect)
+      assert_equal(rx.encoding, rt.encoding, rx.inspect)
+    end
+
+    assert_equal(/abc/i, Oj.object_load(%|{"^O":"Regexp","options":1,"source":"abc"}|))
+
+    rx = /^r1/i
+    json = Oj.dump({ 'a' => rx, 'b' => rx }, :mode => :object, :circular => true)
+    refute_match(/\^r/, json)
+    h = Oj.load(json, :mode => :object, :circular => true)
+    assert_equal(rx, h['a'])
+    assert_equal(rx, h['b'])
+  end
+
+  def test_odd_regexp_non_roundtrippable
+    skip 'TruffleRuby can not allocate a Regexp' if 'truffleruby' == RUBY_ENGINE
+
+    [
+      Regexp.new("\xff".b),
+      Regexp.new("\xff".b, Regexp::NOENCODING),
+      Regexp.new("\xc3\xa9".b),
+      Regexp.new("\xc3\xa9".b, Regexp::NOENCODING),
+      Regexp.new("\\x80".b),
+      Regexp.new("\\xff".encode('US-ASCII')),
+      Regexp.new("\\M-a".encode('US-ASCII')),
+      Regexp.new("\\c\\M-a".encode('US-ASCII')),
+      Regexp.new("\\C-\\M-a".encode('US-ASCII')),
+      Regexp.new("\\200".encode('US-ASCII')),
+      Regexp.new("\\377".encode('US-ASCII')),
+      /\x82\xa0/s,
+      /\xa4\xa2/e,
+      Regexp.new('(?<!a\p{Alpha})'.encode('US-ASCII'), Regexp::IGNORECASE),
+      Regexp.new('(?<!a[[:alpha:]])'.encode('US-ASCII'), Regexp::IGNORECASE | Regexp::FIXEDENCODING),
+    ].each do |rx|
+      doc = { 'name' => 'a', 'rx' => rx }
+      [nil, :ascii].each do |escape_mode|
+        opts = { :mode => :object }
+        opts[:escape_mode] = escape_mode if escape_mode
+        json = Oj.dump(doc, opts)
+        assert_equal(%|{"name":"a","rx":{"^o":"Regexp"}}|, json, "#{rx.inspect} (escape_mode: #{escape_mode.inspect})")
+        loaded = Oj.object_load(json)
+        assert_equal('a', loaded['name'], rx.inspect)
+        assert_instance_of(Regexp, loaded['rx'], rx.inspect)
+        assert_raises(TypeError, rx.inspect) { loaded['rx'].source }
+      end
+    end
+
+    # /\xff/n can be rebuilt from its escaped ASCII source and options, so it
+    # keeps the source form.
+    json = Oj.dump(/\xff/n, :mode => :object)
+    assert_equal(%|{"^O":"Regexp","source":"\\\\xff","options":48}|, json)
+    loaded = Oj.object_load(json)
+    assert_equal(/\xff/n, loaded)
+    assert_equal(/\xff/n.options, loaded.options)
+    assert_equal(Encoding::ASCII_8BIT, loaded.encoding)
+
+    # US-ASCII regexps with valid byte escapes or literal backslash-x also
+    # keep the source form.
+    [
+      Regexp.new("\\x41".encode('US-ASCII')),
+      /\\xff/,
+    ].each do |rx|
+      json = Oj.dump(rx, :mode => :object)
+      assert_equal(%|{"^O":"Regexp","source":#{Oj.dump(rx.source)},"options":0}|, json)
+      assert_equal(rx, Oj.object_load(json))
+    end
+  end
+
+  def test_odd_regexp_uninitialized
+    skip 'TruffleRuby can not allocate a Regexp' if 'truffleruby' == RUBY_ENGINE
+
+    old = %|{"^o":"ObjectJuice::Jam","y":{"^o":"Regexp"}}|
+    loaded = Oj.object_load(old)
+    assert_instance_of(Regexp, loaded.y)
+    assert_raises(TypeError) { loaded.y.source }
+    assert_equal(old, Oj.dump(loaded, :mode => :object))
+    assert_equal(old, Oj.dump(loaded, :mode => :object, :escape_mode => :ascii))
+    assert_equal(%|{"^o":"Regexp"}|, Oj.dump(Regexp.allocate, :mode => :object))
+  end
+
+  def test_odd_regexp_user_registered
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~'RUBY')
+      require 'oj'
+
+      module CustomRx
+        def self.build(text)
+          text
+        end
+      end
+
+      Oj.register_odd(Regexp, CustomRx, :build, :options)
+      puts Oj.dump(Regexp.new("\xff".b), mode: :object)
+      puts Oj.dump(/\x82\xa0/s, mode: :object)
+    RUBY
+    assert(status.success?, err)
+    assert_equal(
+      [
+        %|{"^O":"Regexp","options":16}|,
+        %|{"^O":"Regexp","options":16}|,
+      ],
+      out.lines(chomp: true)
+    )
+  end
+
   def test_odd_xml_time
     str = "2023-01-01T00:00:00Z"
     assert_equal(Time.parse(str), Oj.load('{"^t":"' + str + '"}', mode: :object))

@@ -39,5 +39,7 @@ extern OddArgs oj_odd_alloc_args(Odd odd);
 extern void    oj_odd_free(OddArgs args);
 extern int     oj_odd_set_arg(OddArgs args, const char *key, size_t klen, VALUE value);
 extern void    oj_reg_odd(VALUE clas, VALUE create_object, VALUE create_method, int mcnt, VALUE *members, bool raw);
+extern bool    oj_is_builtin_complex_odd(Odd odd);
+extern bool    oj_is_builtin_regexp_odd(Odd odd);
 
 #endif /* OJ_ODD_H */

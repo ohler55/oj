@@ -1,10 +1,14 @@
 // Copyright (c) 2012, 2017 Peter Ohler. All rights reserved.
 // Licensed under the MIT License. See LICENSE file in the project root for license details.
 
+#include <math.h>
+
 #include "dump.h"
 #include "mem.h"
 #include "odd.h"
 #include "trace.h"
+
+#define OJ_INFINITY (1.0 / 0.0)
 
 static const char hex_chars[17] = "0123456789abcdef";
 
@@ -515,6 +519,142 @@ static void dump_odd(VALUE obj, Odd odd, VALUE clas, int depth, Out out) {
     *out->cur   = '\0';
 }
 
+// The loader rebuilds a built-in Regexp from its source as UTF-8 and its
+// options. Verify that a non-UTF-8 Regexp can actually be encoded as UTF-8 and
+// compiled back (this also rejects uninitialized Regexps, whose encoding is
+// ASCII-8BIT and whose source/options raise TypeError). For US-ASCII Regexps,
+// only run the check when the regexp has fixed encoding (e.g., via \p{...} or
+// Regexp::FIXEDENCODING, which can fail to compile as UTF-8) or when the source
+// contains a hex, meta, control, or octal escape (\x, \M, \c, \C, \2, \3) that
+// can denote a byte invalid in UTF-8, avoiding recompiling common regexps like
+// /\A\d+\z/.
+// rb_str_encode() is used instead of oj_str_to_utf8() so ASCII-only sources
+// like /\x82\xa0/s are checked as UTF-8 and non-ASCII binary bytes like "\xff"
+// fail conversion rather than being passed through unchanged.
+static bool has_byte_escape(VALUE src) {
+    const char *s   = RSTRING_PTR(src);
+    const char *end = s + RSTRING_LEN(src);
+
+    while (s < end) {
+        if ('\\' == *s++) {
+            if (s >= end) {
+                break;
+            }
+            switch (*s++) {
+            case 'x':
+            case 'M':
+            case 'c':
+            case 'C':
+            case '2':
+            case '3': return true;
+            default: break;
+            }
+        }
+    }
+    return false;
+}
+
+static VALUE check_regexp_cb(VALUE obj) {
+    VALUE src = rb_funcall(obj, rb_intern("source"), 0);
+    VALUE opts;
+
+    StringValue(src);
+    if (oj_usascii_encoding_index == RB_ENCODING_GET(obj) && !has_byte_escape(src) &&
+        !RTEST(rb_funcall(obj, rb_intern("fixed_encoding?"), 0))) {
+        return Qtrue;
+    }
+    opts = rb_funcall(obj, rb_intern("options"), 0);
+    src  = rb_str_encode(src, rb_enc_from_encoding(oj_utf8_encoding), 0, Qnil);
+    rb_funcall(rb_cRegexp, oj_new_id, 2, src, opts);
+    return Qtrue;
+}
+
+static VALUE check_regexp_rescue(VALUE arg, VALUE err) {
+    return Qfalse;
+}
+
+static bool regexp_dumpable(VALUE obj) {
+    if (oj_utf8_encoding_index == RB_ENCODING_GET(obj)) {
+        return true;
+    }
+    return Qtrue == rb_rescue2(check_regexp_cb, obj, check_regexp_rescue, Qnil, rb_eStandardError, (VALUE)0);
+}
+
+static bool is_decimal_number(const char *s, size_t len) {
+    const char *end = s + len;
+
+    if (s < end && '-' == *s) {
+        s++;
+    }
+    if (s >= end || *s < '0' || '9' < *s) {
+        return false;
+    }
+    while (s < end && '0' <= *s && *s <= '9') {
+        s++;
+    }
+    if (s < end && '.' == *s) {
+        s++;
+        if (s >= end || *s < '0' || '9' < *s) {
+            return false;
+        }
+        while (s < end && '0' <= *s && *s <= '9') {
+            s++;
+        }
+    }
+    if (s < end && ('e' == *s || 'E' == *s)) {
+        s++;
+        if (s < end && ('+' == *s || '-' == *s)) {
+            s++;
+        }
+        if (s >= end || *s < '0' || '9' < *s) {
+            return false;
+        }
+        while (s < end && '0' <= *s && *s <= '9') {
+            s++;
+        }
+    }
+    return s == end;
+}
+
+static bool float_part_dumpable(VALUE obj, Out out) {
+    char   buf[64];
+    double d = rb_num2dbl(obj);
+    size_t cnt;
+
+    if (0.0 == d || OJ_INFINITY == d || -OJ_INFINITY == d || isnan(d) || 0 == out->opts->float_prec) {
+        return true;
+    }
+    if (-9223372036854775808.0 <= d && d < 9223372036854775808.0 && d == (double)(long long int)d) {
+        return true;
+    }
+    cnt = oj_dump_float_printf(buf, sizeof(buf), obj, d, out->opts->float_fmt);
+    return is_decimal_number(buf, cnt);
+}
+
+static bool complex_part_dumpable(VALUE part, Out out) {
+    switch (rb_type(part)) {
+    case T_FIXNUM:
+    case T_BIGNUM:
+    case T_RATIONAL: return true;
+    case T_FLOAT: return float_part_dumpable(part, out);
+    default:
+        if (oj_bigdecimal_class == rb_obj_class(part)) {
+            return Qtrue == rb_funcall(part, rb_intern("finite?"), 0);
+        }
+        return false;
+    }
+}
+
+// The loader rebuilds a built-in Complex via Complex(real, imag). Fall back to
+// {"^o":"Complex"} when either part is not an Integer, Rational, finite
+// BigDecimal, or a Float formatted as a single complete decimal number, so
+// values like BigDecimal('NaN'), custom Numeric subclasses, or float formats
+// like '%a' / '%g.' do not make the document unreadable.
+static bool complex_dumpable(VALUE obj, Out out) {
+    return complex_part_dumpable(rb_funcall(obj, rb_intern("real"), 0), out) &&
+           complex_part_dumpable(rb_funcall(obj, rb_intern("imag"), 0), out);
+}
+
 static void dump_obj_attrs(VALUE obj, VALUE clas, slot_t id, int depth, Out out) {
     size_t size = 0;
     int    d2   = depth + 1;
@@ -522,8 +662,11 @@ static void dump_obj_attrs(VALUE obj, VALUE clas, slot_t id, int depth, Out out)
     Odd    odd;
 
     if (0 != (odd = oj_get_odd(clas))) {
-        dump_odd(obj, odd, clas, depth + 1, out);
-        return;
+        if ((T_REGEXP != type || !oj_is_builtin_regexp_odd(odd) || regexp_dumpable(obj)) &&
+            (T_COMPLEX != type || !oj_is_builtin_complex_odd(odd) || complex_dumpable(obj, out))) {
+            dump_odd(obj, odd, clas, depth + 1, out);
+            return;
+        }
     }
     assure_size(out, 2);
     *out->cur++ = '{';
