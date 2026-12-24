@@ -98,6 +98,7 @@ void oj_parse_mimic_dump_options(VALUE ropts, Options copts) {
         } else {
             rb_raise(rb_eArgError, "options must be a hash.");
         }
+        Check_Type(ropts, T_HASH);
     }
     v = rb_hash_lookup(ropts, oj_max_nesting_sym);
     if (Qtrue == v) {

@@ -1624,6 +1624,11 @@ class CompatJuice < Minitest::Test
       Oj.mimic_JSON
       class SubArray < Array; end
       class SubState < JSON::State; end
+      class BadState < JSON::State
+        def to_hash
+          nil
+        end
+      end
       def try
         yield
       rescue StandardError => e
@@ -1647,7 +1652,9 @@ class CompatJuice < Minitest::Test
       hash = {indent: '#'}.freeze
       to_hash = Object.new
       to_hash.define_singleton_method(:to_hash) { hash }
-      [nil, false, [], hash, to_hash, true, 3, 'x', Object.new].each do |o|
+      bad_to_hash = Object.new
+      bad_to_hash.define_singleton_method(:to_hash) { nil }
+      [nil, false, [], hash, to_hash, true, 3, 'x', Object.new, bad_to_hash, BadState.new].each do |o|
         lines << try { JSON.pretty_generate([1], o) }
       end
       print lines.map(&:to_s).map(&:inspect).join("\n")
@@ -1671,7 +1678,7 @@ class CompatJuice < Minitest::Test
                     '[[1]]', '[[1]]', '[NaN]', '[NaN]', %{["\u00e9"]}, %{["\u00e9"]},
                     '[[1]]', '[[1]]', 'JSON::GeneratorError', 'JSON::GeneratorError', '["\\u00e9"]', '["\\u00e9"]',
                     pretty, pretty, pretty, "[\n#1\n]", "[\n#1\n]",
-                    'TypeError', 'TypeError', 'TypeError', 'TypeError'].map(&:inspect), out.split("\n"))
+                    'TypeError', 'TypeError', 'TypeError', 'TypeError', 'TypeError', 'TypeError'].map(&:inspect), out.split("\n"))
     end
   end
 
