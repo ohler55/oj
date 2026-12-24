@@ -184,7 +184,7 @@ static VALUE resolve_classpath(ParseInfo pi, const char *name, size_t len, int a
             *s = '\0';
             n++;
             len--;
-            if (':' != *n) {
+            if (0 == len || ':' != *n) {
                 return Qundef;
             }
             if (Qundef == (clas = resolve_classname(clas, class_name, auto_define))) {

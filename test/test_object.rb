@@ -624,6 +624,18 @@ class ObjectJuice < Minitest::Test
     end
   end
 
+  # A name with an escape is copied to a buffer. The byte after it there can be
+  # left over from an earlier string, and a colon was read as part of the name.
+  def test_class_path_ends_with_a_colon
+    [true, false].each do |cache|
+      left = "LeftOver#{cache}"
+      name = 'bject::' + 'Object::' * 20 + 'Object:'
+      json = %|["\\n#{'x' * name.size}:#{left}::", {"^o":"\\u004f#{name}"}]|
+      Oj.load(json, :mode => :object, :auto_define => true, :class_cache => cache)
+      refute(Object.const_defined?(left))
+    end
+  end
+
   def test_bignum_object
     dump_and_load(7 ** 55, false)
   end
