@@ -54,6 +54,15 @@ class MaxIntegerDigitsTest < Minitest::Test
     end
   end
 
+  def test_limit_applies_to_rational_strings
+    opts = { mode: :custom, create_additions: true, max_integer_digits: 5 }
+
+    assert_equal(Rational(-12_345, 7), Oj.load('{"json_class":"Rational","numerator":"-12345","denominator":"7"}', opts))
+    ['"numerator":"123456","denominator":7', '"numerator":7,"denominator":"123456"'].each do |attrs|
+      assert_raises(Oj::ParseError, attrs) { Oj.load(%|{"json_class":"Rational",#{attrs}}|, opts) }
+    end
+  end
+
   def test_negative_integer_does_not_count_minus_sign
     Oj.default_options = { max_integer_digits: 10 }
     val = '-' + '1' * 10
