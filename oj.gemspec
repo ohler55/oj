@@ -23,10 +23,12 @@ Gem::Specification.new do |s|
   s.licenses = ['MIT']
   s.required_ruby_version = '>= 2.7'
 
-  s.files = Dir['{lib,ext}/**/*.{rb,h,c}'] + ['LICENSE', 'README.md', 'CHANGELOG.md', 'RELEASE_NOTES.md'] + Dir['pages/*.md']
+  tracked = IO.popen(%w[git ls-files -z], chdir: __dir__) { |ls| ls.readlines("\x0", chomp: true) }
+  pages = tracked.grep(%r{\Apages/[^/]+\.md\z})
+  s.files = tracked.grep(%r{\A(?:lib|ext)/.*\.(?:rb|h|c)\z}) + ['LICENSE', 'README.md', 'CHANGELOG.md', 'RELEASE_NOTES.md'] + pages
   s.extensions = ['ext/oj/extconf.rb']
 
-  s.extra_rdoc_files = ['README.md', 'LICENSE', 'CHANGELOG.md', 'RELEASE_NOTES.md'] + Dir['pages/*.md']
+  s.extra_rdoc_files = ['README.md', 'LICENSE', 'CHANGELOG.md', 'RELEASE_NOTES.md'] + pages
   s.rdoc_options = ['--title', 'Oj', '--main', 'README.md']
 
   s.add_runtime_dependency 'bigdecimal', '>= 3.0'
