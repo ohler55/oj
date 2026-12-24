@@ -1797,6 +1797,8 @@ class ObjectJuice < Minitest::Test
       Regexp.new("\\377".encode('US-ASCII')),
       /\x82\xa0/s,
       /\xa4\xa2/e,
+      Regexp.new('(?<!a\p{Alpha})'.encode('US-ASCII'), Regexp::IGNORECASE),
+      Regexp.new('(?<!a[[:alpha:]])'.encode('US-ASCII'), Regexp::IGNORECASE | Regexp::FIXEDENCODING),
     ].each do |rx|
       doc = { 'name' => 'a', 'rx' => rx }
       [nil, :ascii].each do |escape_mode|
