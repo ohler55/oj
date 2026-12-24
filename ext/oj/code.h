@@ -7,9 +7,10 @@
 #include <ruby.h>
 
 #include "oj.h"
+#include "parse.h"
 
 typedef void (*EncodeFunc)(VALUE obj, int depth, Out out);
-typedef VALUE (*DecodeFunc)(VALUE clas, VALUE args);
+typedef VALUE (*DecodeFunc)(ParseInfo pi, VALUE clas, VALUE args);
 
 typedef struct _code {
     const char *name;
@@ -31,7 +32,7 @@ typedef struct _attr {
 
 extern VALUE oj_code_class(Code c);
 extern bool  oj_code_dump(Code codes, VALUE obj, int depth, Out out);
-extern VALUE oj_code_load(Code codes, VALUE clas, VALUE args);
+extern VALUE oj_code_load(ParseInfo pi, Code codes, VALUE clas, VALUE args);
 extern void  oj_code_set_active(Code codes, VALUE clas, bool active);
 extern bool  oj_code_has(Code codes, VALUE clas, bool encode);
 

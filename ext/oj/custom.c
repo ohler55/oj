@@ -82,7 +82,7 @@ static void complex_dump(VALUE obj, int depth, Out out) {
     }
 }
 
-static VALUE complex_load(VALUE clas, VALUE args) {
+static VALUE complex_load(ParseInfo pi, VALUE clas, VALUE args) {
     if (0 == real_id) {
         real_id = rb_intern("real");
         imag_id = rb_intern("imag");
@@ -155,7 +155,7 @@ static void date_dump(VALUE obj, int depth, Out out) {
     }
 }
 
-static VALUE date_load(VALUE clas, VALUE args) {
+static VALUE date_load(ParseInfo pi, VALUE clas, VALUE args) {
     volatile VALUE v;
 
     if (Qnil != (v = rb_hash_aref(args, rb_str_new2("s")))) {
@@ -164,7 +164,7 @@ static VALUE date_load(VALUE clas, VALUE args) {
     return Qnil;
 }
 
-static VALUE datetime_load(VALUE clas, VALUE args) {
+static VALUE datetime_load(ParseInfo pi, VALUE clas, VALUE args) {
     volatile VALUE v;
 
     if (Qnil != (v = rb_hash_aref(args, rb_str_new2("s")))) {
@@ -188,7 +188,7 @@ static void openstruct_dump(VALUE obj, int depth, Out out) {
     oj_code_attrs(obj, attrs, depth, out, Yes == out->opts->create_ok);
 }
 
-static VALUE openstruct_load(VALUE clas, VALUE args) {
+static VALUE openstruct_load(ParseInfo pi, VALUE clas, VALUE args) {
     if (0 == table_id) {
         table_id = rb_intern("table");
     }
@@ -213,7 +213,7 @@ static void range_dump(VALUE obj, int depth, Out out) {
     }
 }
 
-static VALUE range_load(VALUE clas, VALUE args) {
+static VALUE range_load(ParseInfo pi, VALUE clas, VALUE args) {
     VALUE nargs[3];
 
     nargs[0] = rb_hash_aref(args, rb_id2str(oj_begin_id));
@@ -247,13 +247,28 @@ static void rational_dump(VALUE obj, int depth, Out out) {
 }
 
 // Integers outside of :integer_range are dumped as strings.
-static VALUE integer_attr(VALUE args, ID id) {
-    VALUE v = rb_hash_aref(args, rb_id2str(id));
+static VALUE integer_attr(ParseInfo pi, VALUE args, ID id) {
+    volatile VALUE v     = rb_hash_aref(args, rb_id2str(id));
+    size_t         limit = pi->options.max_integer_digits;
+    size_t         digits;
 
-    return (T_STRING == rb_type(v)) ? rb_str_to_inum(v, 10, true) : v;
+    if (T_STRING != rb_type(v)) {
+        return v;
+    }
+    digits = RSTRING_LEN(v);
+    if (0 < digits && '-' == *RSTRING_PTR(v)) {
+        digits--;
+    }
+    if (0 < limit && limit < digits) {
+        rb_raise(oj_parse_error_class,
+                 "integer exceeds :max_integer_digits (%lu > %lu)",
+                 (unsigned long)digits,
+                 (unsigned long)limit);
+    }
+    return rb_str_to_inum(v, 10, true);
 }
 
-static VALUE rational_load(VALUE clas, VALUE args) {
+static VALUE rational_load(ParseInfo pi, VALUE clas, VALUE args) {
     VALUE num;
     VALUE den;
 
@@ -261,15 +276,15 @@ static VALUE rational_load(VALUE clas, VALUE args) {
         numerator_id   = rb_intern("numerator");
         denominator_id = rb_intern("denominator");
     }
-    num = integer_attr(args, numerator_id);
-    den = integer_attr(args, denominator_id);
+    num = integer_attr(pi, args, numerator_id);
+    den = integer_attr(pi, args, denominator_id);
     if (RB_INTEGER_TYPE_P(num) && RB_INTEGER_TYPE_P(den)) {
         return rb_rational_new(num, den);
     }
     return Qnil;
 }
 
-static VALUE regexp_load(VALUE clas, VALUE args) {
+static VALUE regexp_load(ParseInfo pi, VALUE clas, VALUE args) {
     volatile VALUE v;
 
     if (Qnil != (v = rb_hash_aref(args, rb_str_new2("s")))) {
@@ -278,7 +293,7 @@ static VALUE regexp_load(VALUE clas, VALUE args) {
     return Qnil;
 }
 
-static VALUE time_load(VALUE clas, VALUE args) {
+static VALUE time_load(ParseInfo pi, VALUE clas, VALUE args) {
     // Value should have already been replaced in one of the hash_set_xxx
     // functions.
     return args;
@@ -980,7 +995,7 @@ static void end_hash(struct _parseInfo *pi) {
         // Not a Hash if an earlier create_id made an object, or with some
         // hash_class options. Only time_load() accepts that.
         if (T_HASH == rb_type(parent->val) || rb_cTime == parent->clas) {
-            obj = oj_code_load(codes, parent->clas, parent->val);
+            obj = oj_code_load(pi, codes, parent->clas, parent->val);
         }
         if (Qnil != obj) {
             parent->val = obj;

@@ -93,7 +93,7 @@ bool oj_code_dump(Code codes, VALUE obj, int depth, Out out) {
 }
 
 VALUE
-oj_code_load(Code codes, VALUE clas, VALUE args) {
+oj_code_load(ParseInfo pi, Code codes, VALUE clas, VALUE args) {
     Code c = codes;
 
     for (; NULL != c->name; c++) {
@@ -101,7 +101,7 @@ oj_code_load(Code codes, VALUE clas, VALUE args) {
             if (NULL == c->decode) {
                 break;
             }
-            return c->decode(clas, args);
+            return c->decode(pi, clas, args);
         }
     }
     return Qnil;
