@@ -87,7 +87,7 @@ void oj_parse_mimic_dump_options(VALUE ropts, Options copts) {
     size_t len;
     bool   no_limit = false;
 
-    copts->dump_opts.json_state = (Qundef != state_class && state_class == rb_obj_class(ropts));
+    copts->dump_opts.json_state = (Qundef != state_class && Qtrue == rb_obj_is_kind_of(ropts, state_class));
     if (T_HASH != rb_type(ropts)) {
         if (rb_respond_to(ropts, oj_to_hash_id)) {
             ropts = rb_funcall(ropts, oj_to_hash_id, 0);
@@ -466,10 +466,28 @@ oj_mimic_generate(int argc, VALUE *argv, VALUE self) {
     return mimic_generate_core(argc, argv, &copts);
 }
 
+// Returns a new Hash since the caller adds the missing options to it.
+static VALUE pretty_opts_hash(VALUE opts) {
+    volatile VALUE h = opts;
+
+    if (T_HASH != rb_type(opts)) {
+        if (rb_respond_to(opts, oj_to_hash_id)) {
+            h = rb_funcall(opts, oj_to_hash_id, 0);
+        } else if (rb_respond_to(opts, oj_to_h_id)) {
+            h = rb_funcall(opts, oj_to_h_id, 0);
+        } else {
+            rb_raise(rb_eTypeError, "can't convert %s into Hash", rb_obj_classname(opts));
+        }
+        Check_Type(h, T_HASH);
+    }
+    return rb_hash_dup(h);
+}
+
 /* Document-method: pretty_generate
  *	call-seq: pretty_generate(obj, opts=nil)
  *
- * Same as generate() but with different defaults for the spacing options.
+ * Same as generate() but with different defaults for the spacing options. The
+ * defaults are not used when opts is a JSON::State, which is taken as it is.
  * @see generate
  *
  * Return [_String_] the generated JSON.
@@ -487,10 +505,20 @@ oj_mimic_pretty_generate(int argc, VALUE *argv, VALUE self) {
     if (0 == argc) {
         rb_raise(rb_eArgError, "wrong number of arguments (0))");
     }
-    if (1 == argc || Qnil == argv[1]) {
+    if (Qundef == state_class) {
+        rb_warn("Oj::Rails.mimic_JSON was called implicitly. "
+                "Call it explicitly beforehand if you want to remove this warning.");
+        oj_define_mimic_json(0, NULL, Qnil);
+    }
+    if (1 < argc && Qtrue == rb_obj_is_kind_of(argv[1], state_class)) {
+        rargs[1] = argv[1];
+
+        return oj_mimic_generate(2, rargs, self);
+    }
+    if (1 == argc || !RTEST(argv[1])) {
         h = rb_hash_new();
     } else {
-        h = rb_hash_dup(argv[1]);
+        h = pretty_opts_hash(argv[1]);
     }
     if (!oj_hash_has_key(h, oj_indent_sym)) {
         rb_hash_aset(h, oj_indent_sym, rb_str_new2("  "));
@@ -506,11 +534,6 @@ oj_mimic_pretty_generate(int argc, VALUE *argv, VALUE self) {
     }
     if (!oj_hash_has_key(h, oj_array_nl_sym)) {
         rb_hash_aset(h, oj_array_nl_sym, rb_str_new2("\n"));
-    }
-    if (Qundef == state_class) {
-        rb_warn("Oj::Rails.mimic_JSON was called implicitly. "
-                "Call it explicitly beforehand if you want to remove this warning.");
-        oj_define_mimic_json(0, NULL, Qnil);
     }
     rargs[1] = rb_funcall(state_class, oj_new_id, 1, h);
 

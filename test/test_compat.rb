@@ -1616,6 +1616,65 @@ class CompatJuice < Minitest::Test
     end
   end
 
+  def test_mimic_pretty_generate_state
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    code = <<~'RUBY'
+      require 'oj'
+      Oj.mimic_JSON
+      class SubArray < Array; end
+      class SubState < JSON::State; end
+      def try
+        yield
+      rescue StandardError => e
+        e.class
+      end
+      opts = {indent: ' ', array_nl: "\n"}
+      state = JSON::State.new(opts)
+      lines = []
+      [state, state.dup.freeze, SubState.new(opts)].each do |s|
+        lines << JSON.pretty_generate([1, SubArray[2]], s) << s.generate([1, SubArray[2]]) << s.depth
+      end
+      state.depth = 1
+      lines << JSON.pretty_generate([1], state) << state.generate([1]) << state.depth
+      lines << JSON.pretty_generate({'a' => [1]}, JSON::State.new) << JSON::State.new.generate({'a' => [1]})
+      [{max_nesting: 1}, {allow_nan: true}, {ascii_only: true}].each do |h|
+        [[[1]], [0.0 / 0.0], ["\u00e9"]].each do |obj|
+          lines << try { JSON.pretty_generate(obj, JSON::State.new(h)) } << try { JSON::State.new(h).generate(obj) }
+        end
+      end
+
+      hash = {indent: '#'}.freeze
+      to_hash = Object.new
+      to_hash.define_singleton_method(:to_hash) { hash }
+      [nil, false, [], hash, to_hash, true, 3, 'x', Object.new].each do |o|
+        lines << try { JSON.pretty_generate([1], o) }
+      end
+      print lines.map(&:to_s).map(&:inspect).join("\n")
+    RUBY
+    prefixes = ['']
+    # The json of TruffleRuby has a JSON::State that is not the State Oj uses.
+    prefixes << "require 'json'\n" unless RUBY_ENGINE == 'truffleruby'
+    prefixes.each do |prefix|
+      out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', prefix + code)
+      assert_predicate(status, :success?, err)
+      nested = "[\n 1,\n [\n  2\n ]\n]"
+      pretty = "[\n  1\n]"
+      assert_equal([nested, nested, '0',
+                    nested, nested, '0',
+                    nested, nested, '0',
+                    "[\n  1\n ]", "[\n  1\n ]", '1',
+                    '{"a":[1]}', '{"a":[1]}',
+                    'JSON::NestingError', 'JSON::NestingError',
+                    'JSON::GeneratorError', 'JSON::GeneratorError',
+                    %{["\u00e9"]}, %{["\u00e9"]},
+                    '[[1]]', '[[1]]', '[NaN]', '[NaN]', %{["\u00e9"]}, %{["\u00e9"]},
+                    '[[1]]', '[[1]]', 'JSON::GeneratorError', 'JSON::GeneratorError', '["\\u00e9"]', '["\\u00e9"]',
+                    pretty, pretty, pretty, "[\n#1\n]", "[\n#1\n]",
+                    'TypeError', 'TypeError', 'TypeError', 'TypeError'].map(&:inspect), out.split("\n"))
+    end
+  end
+
   # Only with the to_json of Oj. The one of older json gems leaves the depth in
   # the state after a NestingError.
   def test_mimic_state_after_nesting_error
