@@ -556,6 +556,7 @@ static VALUE check_regexp_cb(VALUE obj) {
     VALUE src = rb_funcall(obj, rb_intern("source"), 0);
     VALUE opts;
 
+    StringValue(src);
     if (oj_usascii_encoding_index == RB_ENCODING_GET(obj) && !has_byte_escape(src)) {
         return Qtrue;
     }
