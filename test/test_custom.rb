@@ -687,6 +687,33 @@ class CustomJuice < Minitest::Test
     dump_and_load(obj, false, :create_id => '^o', :create_additions => true)
   end
 
+  # Date.json_create and others are only defined with the json additions, and
+  # they raise different errors.
+  def test_rational_load_not_integers
+    ['', ',"numerator":1', ',"numerator":1,"denominator":"2"', ',"numerator":1.5,"denominator":2'].each do |attrs|
+      json = %|{"json_class":"Rational"#{attrs}}|
+      assert_raises(NameError, TypeError, json) { Oj.load(json, mode: :custom, create_additions: true) }
+    end
+  end
+
+  def test_load_builtin_not_a_hash
+    %w[Complex Date DateTime Range Rational Regexp].each do |name|
+      json = %|{"^o":"Process::Tms","^o":"#{name}"}|
+      assert_raises(NameError, TypeError, json) { Oj.load(json, mode: :custom, create_id: '^o', create_additions: true) }
+
+      json = %|{"json_class":"#{name}"}|
+      assert_raises(NameError, TypeError, json) do
+        Oj.load(json, mode: :custom, create_additions: true, hash_class: Process::Tms)
+      end
+    end
+  end
+
+  def test_load_time_not_a_hash
+    json = '{"json_class":"Time","time":1.5}'
+    obj  = Oj.load(json, mode: :custom, create_additions: true, hash_class: Process::Tms)
+    assert_instance_of(Process::Tms, obj)
+  end
+
   def test_range
     obj = 3..8
     dump_and_load(obj, false, :create_id => '^o', :create_additions => true)

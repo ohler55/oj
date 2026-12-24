@@ -247,11 +247,19 @@ static void rational_dump(VALUE obj, int depth, Out out) {
 }
 
 static VALUE rational_load(VALUE clas, VALUE args) {
+    VALUE num;
+    VALUE den;
+
     if (0 == numerator_id) {
         numerator_id   = rb_intern("numerator");
         denominator_id = rb_intern("denominator");
     }
-    return rb_rational_new(rb_hash_aref(args, rb_id2str(numerator_id)), rb_hash_aref(args, rb_id2str(denominator_id)));
+    num = rb_hash_aref(args, rb_id2str(numerator_id));
+    den = rb_hash_aref(args, rb_id2str(denominator_id));
+    if (RB_INTEGER_TYPE_P(num) && RB_INTEGER_TYPE_P(den)) {
+        return rb_rational_new(num, den);
+    }
+    return Qnil;
 }
 
 static VALUE regexp_load(VALUE clas, VALUE args) {
@@ -960,8 +968,13 @@ static void end_hash(struct _parseInfo *pi) {
     Val parent = stack_peek(&pi->stack);
 
     if (Qundef != parent->clas && parent->clas != rb_obj_class(parent->val)) {
-        volatile VALUE obj = oj_code_load(codes, parent->clas, parent->val);
+        volatile VALUE obj = Qnil;
 
+        // Not a Hash if an earlier create_id made an object, or with some
+        // hash_class options. Only time_load() accepts that.
+        if (T_HASH == rb_type(parent->val) || rb_cTime == parent->clas) {
+            obj = oj_code_load(codes, parent->clas, parent->val);
+        }
         if (Qnil != obj) {
             parent->val = obj;
         } else {
