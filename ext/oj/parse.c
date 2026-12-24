@@ -798,6 +798,11 @@ static void read_num(ParseInfo pi) {
             } else if ('+' == *pi->cur) {
                 pi->cur++;
             }
+            // An exponent needs at least one digit.
+            if ((StrictMode == parse_mode(pi) || CompatMode == parse_mode(pi)) && (*pi->cur < '0' || '9' < *pi->cur)) {
+                oj_set_error_at(pi, oj_parse_error_class, __FILE__, __LINE__, "not a number");
+                return;
+            }
             for (; '0' <= *pi->cur && *pi->cur <= '9'; pi->cur++) {
                 ni.exp = ni.exp * 10 + (*pi->cur - '0');
                 if (EXP_MAX <= ni.exp) {
