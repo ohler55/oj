@@ -23,6 +23,11 @@ static void stack_mark(void *ptr) {
     if (NULL != stack->circ_array) {
         oj_circ_array_mark(stack->circ_array);
     }
+    // The finished top-level value stays in head->val after it is popped, and
+    // is read again once the parser reaches the end of the input.
+    if (stack->head == stack->tail && Qundef != stack->head->val) {
+        rb_gc_mark(stack->head->val);
+    }
     for (v = stack->head; v < stack->tail; v++) {
         if (Qnil != v->val && Qundef != v->val) {
             rb_gc_mark(v->val);

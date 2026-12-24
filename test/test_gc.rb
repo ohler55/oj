@@ -90,6 +90,26 @@ class GCTest < Minitest::Test
     assert_equal({ 'a' => values }, Oj.load(src, mode: :compat))
   end
 
+  # The value stack moves to the heap once the nesting is deeper than 64. Only
+  # its mark function then keeps the finished value alive while Oj reads the
+  # input to the end.
+  def test_load_deep_result_from_io_gc
+    GC.stress = false
+    json = %({"a":#{'[' * 70}1#{']' * 70}})
+    [:strict, :null, :compat, :custom, :object, :rails, :wab].each do |mode|
+      chunks = [json]
+      io = Object.new
+      io.define_singleton_method(:read) do |_len|
+        chunks.shift || begin
+          GC.start
+          1000.times { { 'other' => 1 } }
+          nil
+        end
+      end
+      assert_equal(Oj.load(json, mode: mode), Oj.load(io, mode: mode), mode)
+    end
+  end
+
   def test_dump_non_utf8_string_gc
     s = 'é' * 3000
     expected = Oj.dump({ 'k' => s }, mode: :compat)
