@@ -105,13 +105,8 @@ class StrictJuice < Minitest::Test
   end
 
   def test_invalid_float
-    begin
-      Oj.load("64ecb72d29191067f91ff95b")
-    rescue Oj::ParseError => e
-      assert(e.message == "Invalid float")
-      return
-    end
-    assert(false, "*** expected an exception")
+    err = assert_raises(Oj::ParseError) { Oj.load("64ecb72d29191067f91ff95b") }
+    assert_match(/not a number/, err.message)
   end
 
   def test_nan_dump
@@ -566,6 +561,36 @@ class StrictJuice < Minitest::Test
     end
     assert_equal([1.5, 20.0, -0.25, 2000.0, 0.02], Oj.load('[1.5,2.0e1,-0.25,2.0e3,2e-2]', mode: :strict))
     assert_equal([1.5, 20.0, 2000.0], Oj.load(StringIO.new('[1.5,2.0e1,2.0e3]'), mode: :strict))
+  end
+
+  # With bigdecimal_load: :fast these were loaded as if the exponent was 0.
+  def test_exponent_without_digits
+    ['1e', '1E', '1e+', '-1.5e-', '0e', "#{'9' * 30}e"].each do |num|
+      [num, "[#{num}]", "[#{num},2]", "[#{num} 1]", %({"a":#{num}})].each do |json|
+        [:auto, :fast, :float, :bigdecimal].each do |load|
+          err = assert_raises(Oj::ParseError, "#{json} with #{load}") {
+            Oj.load(json, mode: :strict, bigdecimal_load: load)
+          }
+          assert_match(/not a number/, err.message)
+          err = assert_raises(Oj::ParseError, "#{json} with #{load} from an IO") {
+            Oj.load(StringIO.new(json), mode: :strict, bigdecimal_load: load)
+          }
+          assert_match(/not a number/, err.message)
+        end
+      end
+    end
+    json = '[1e2,1E+2,1.5e-1,0e0,1e02]'
+    [:auto, :fast, :float].each do |load|
+      assert_equal([100.0, 100.0, 0.15, 0.0, 100.0], Oj.load(json, mode: :strict, bigdecimal_load: load))
+      assert_equal([100.0, 100.0, 0.15, 0.0, 100.0], Oj.load(StringIO.new(json), mode: :strict, bigdecimal_load: load))
+    end
+  end
+
+  def test_exponent_without_digits_in_other_modes
+    ['[1e]', StringIO.new('[1e]')].each do |json|
+      err = assert_raises(Oj::ParseError) { Oj.load(json, mode: :object, bigdecimal_load: :float) }
+      assert_equal('Invalid float', err.message)
+    end
   end
 
   def test_form_feed_is_not_whitespace

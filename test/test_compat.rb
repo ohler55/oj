@@ -1690,6 +1690,35 @@ class CompatJuice < Minitest::Test
     assert_equal('JSON::ParserError', lines[3])
   end
 
+  def test_mimic_exponent_without_digits
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~'RUBY')
+      require 'stringio'
+      require 'bigdecimal'
+      require 'oj'
+      Oj.mimic_JSON
+      ['1e', '1E+', '-1.5e-', "#{'9' * 30}e"].each do |num|
+        [num, "[#{num}]", %({"a":#{num}})].each do |json|
+          [
+            -> { JSON.load(json) },
+            -> { JSON.load(StringIO.new(json)) },
+            -> { JSON.parse(json) },
+            -> { JSON.parse!(json) },
+            -> { JSON.parse(json, decimal_class: BigDecimal) }
+          ].each do |load|
+            p load.call
+          rescue StandardError => e
+            puts "#{e.class} #{e.message[0, 12]}"
+          end
+        end
+      end
+      p JSON.load('[1e2,1.5E-1]'), JSON.load(StringIO.new('[1e+2]'))
+    RUBY
+    assert_predicate(status, :success?, err)
+    assert_equal((['JSON::ParserError not a number'] * 60) + ['[100.0, 0.15]', '[100.0]'], out.lines(chomp: true))
+  end
+
   def test_mimic_json_load_empty_stream
     lib = File.expand_path('../lib', __dir__)
     ext = File.expand_path('../ext', __dir__)
