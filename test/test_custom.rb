@@ -687,12 +687,24 @@ class CustomJuice < Minitest::Test
     dump_and_load(obj, false, :create_id => '^o', :create_additions => true)
   end
 
+  def test_rational_bignum
+    obj = Rational(2**100, 3**100)
+    dump_and_load(obj, false, :create_id => '^o', :create_additions => true)
+  end
+
+  def test_rational_integer_range
+    opts = { mode: :custom, create_id: '^o', create_additions: true, integer_range: (-10..10) }
+    [Rational(29, 5), Rational(2, 15), Rational(-2**100, 3**100)].each do |obj|
+      assert_equal(obj, Oj.load(Oj.dump(obj, opts), opts))
+    end
+  end
+
   # Date.json_create and others are only defined with the json additions, and
   # they raise different errors.
   def test_rational_load_not_integers
-    ['', ',"numerator":1', ',"numerator":1,"denominator":"2"', ',"numerator":1.5,"denominator":2'].each do |attrs|
+    ['', ',"numerator":1', ',"numerator":1,"denominator":"x"', ',"numerator":1.5,"denominator":2'].each do |attrs|
       json = %|{"json_class":"Rational"#{attrs}}|
-      assert_raises(NameError, TypeError, json) { Oj.load(json, mode: :custom, create_additions: true) }
+      assert_raises(NameError, TypeError, ArgumentError, json) { Oj.load(json, mode: :custom, create_additions: true) }
     end
   end
 

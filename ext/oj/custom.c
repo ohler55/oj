@@ -246,6 +246,13 @@ static void rational_dump(VALUE obj, int depth, Out out) {
     }
 }
 
+// Integers outside of :integer_range are dumped as strings.
+static VALUE integer_attr(VALUE args, ID id) {
+    VALUE v = rb_hash_aref(args, rb_id2str(id));
+
+    return (T_STRING == rb_type(v)) ? rb_str_to_inum(v, 10, true) : v;
+}
+
 static VALUE rational_load(VALUE clas, VALUE args) {
     VALUE num;
     VALUE den;
@@ -254,8 +261,8 @@ static VALUE rational_load(VALUE clas, VALUE args) {
         numerator_id   = rb_intern("numerator");
         denominator_id = rb_intern("denominator");
     }
-    num = rb_hash_aref(args, rb_id2str(numerator_id));
-    den = rb_hash_aref(args, rb_id2str(denominator_id));
+    num = integer_attr(args, numerator_id);
+    den = integer_attr(args, denominator_id);
     if (RB_INTEGER_TYPE_P(num) && RB_INTEGER_TYPE_P(den)) {
         return rb_rational_new(num, den);
     }
