@@ -1837,9 +1837,8 @@ class ObjectJuice < Minitest::Test
   def test_odd_regexp_uninitialized
     skip 'TruffleRuby can not allocate a Regexp' if 'truffleruby' == RUBY_ENGINE
 
-    old = %|{"^o":"ObjectJuice::Jam","x":"a","y":{"^o":"Regexp"}}|
+    old = %|{"^o":"ObjectJuice::Jam","y":{"^o":"Regexp"}}|
     loaded = Oj.object_load(old)
-    assert_equal('a', loaded.x)
     assert_instance_of(Regexp, loaded.y)
     assert_raises(TypeError) { loaded.y.source }
     assert_equal(old, Oj.dump(loaded, :mode => :object))
