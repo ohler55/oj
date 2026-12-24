@@ -23,9 +23,17 @@ Gem::Specification.new do |s|
   s.licenses = ['MIT']
   s.required_ruby_version = '>= 2.7'
 
-  tracked = IO.popen(%w[git ls-files -z], chdir: __dir__) { |ls| ls.readlines("\x0", chomp: true) }
-  pages = tracked.grep(%r{\Apages/[^/]+\.md\z})
-  s.files = tracked.grep(%r{\A(?:lib|ext)/.*\.(?:rb|h|c)\z}) + ['LICENSE', 'README.md', 'CHANGELOG.md', 'RELEASE_NOTES.md'] + pages
+  files = Dir['{lib,ext}/**/*.{rb,h,c}', 'pages/*.md', base: __dir__]
+  if File.exist?(File.join(__dir__, '.git'))
+    begin
+      tracked = IO.popen(%w[git ls-files -z], chdir: __dir__) { |ls| ls.readlines("\x0", chomp: true) }
+      files &= tracked if tracked.include?('lib/oj.rb')
+    rescue Errno::ENOENT
+      # git is not installed, so untracked files cannot be dropped.
+    end
+  end
+  pages = files.grep(%r{\Apages/})
+  s.files = files + ['LICENSE', 'README.md', 'CHANGELOG.md', 'RELEASE_NOTES.md']
   s.extensions = ['ext/oj/extconf.rb']
 
   s.extra_rdoc_files = ['README.md', 'LICENSE', 'CHANGELOG.md', 'RELEASE_NOTES.md'] + pages
