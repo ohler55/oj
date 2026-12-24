@@ -321,9 +321,9 @@ static void dump_data_strict(VALUE obj, int depth, Out out, bool as_ok) {
     VALUE clas = rb_obj_class(obj);
 
     if (oj_bigdecimal_class == clas) {
-        volatile VALUE rstr = oj_safe_string_convert(obj);
-        const char    *str  = RSTRING_PTR(rstr);
-        size_t         len  = RSTRING_LEN(rstr);
+        VALUE       rstr = oj_safe_string_convert(obj);
+        const char *str  = RSTRING_PTR(rstr);
+        size_t      len  = RSTRING_LEN(rstr);
 
         // A non-finite BigDecimal has to go through the same checks as a
         // non-finite Float or the bare word would be written out and rejected
@@ -337,6 +337,7 @@ static void dump_data_strict(VALUE obj, int depth, Out out, bool as_ok) {
         } else {
             oj_dump_raw(str, len, out);
         }
+        RB_GC_GUARD(rstr);
     } else {
         raise_strict(obj);
     }
@@ -346,9 +347,9 @@ static void dump_data_null(VALUE obj, int depth, Out out, bool as_ok) {
     VALUE clas = rb_obj_class(obj);
 
     if (oj_bigdecimal_class == clas) {
-        volatile VALUE rstr = oj_safe_string_convert(obj);
-        const char    *str  = RSTRING_PTR(rstr);
-        size_t         len  = RSTRING_LEN(rstr);
+        VALUE       rstr = oj_safe_string_convert(obj);
+        const char *str  = RSTRING_PTR(rstr);
+        size_t      len  = RSTRING_LEN(rstr);
 
         // A non-finite BigDecimal has to go through the same checks as a
         // non-finite Float or the bare word would be written out and rejected
@@ -362,6 +363,7 @@ static void dump_data_null(VALUE obj, int depth, Out out, bool as_ok) {
         } else {
             oj_dump_raw(str, len, out);
         }
+        RB_GC_GUARD(rstr);
     } else {
         oj_dump_nil(Qnil, depth, out, false);
     }

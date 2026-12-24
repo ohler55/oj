@@ -728,9 +728,10 @@ void oj_dump_time(VALUE obj, Out out, int withZone) {
 }
 
 void oj_dump_ruby_time(VALUE obj, Out out) {
-    volatile VALUE rstr = oj_safe_string_convert(obj);
+    VALUE rstr = oj_safe_string_convert(obj);
 
     oj_dump_cstr(RSTRING_PTR(rstr), RSTRING_LEN(rstr), 0, 0, out);
+    RB_GC_GUARD(rstr);
 }
 
 void oj_dump_xml_time(VALUE obj, Out out) {
@@ -1054,13 +1055,14 @@ void oj_dump_raw_json(VALUE obj, int depth, Out out) {
         assure_size(out, len + 10);
         oj_dump_raw(sw->out.buf, len, out);
     } else {
-        volatile VALUE jv;
+        VALUE jv;
 
         TRACE(out->opts->trace, "raw_json", obj, depth + 1, TraceRubyIn);
         jv = rb_funcall(obj, oj_raw_json_id, 2, RB_INT2NUM(depth), RB_INT2NUM(out->opts->indent));
         TRACE(out->opts->trace, "raw_json", obj, depth + 1, TraceRubyOut);
         StringValue(jv);
         oj_dump_raw(RSTRING_PTR(jv), (size_t)RSTRING_LEN(jv), out);
+        RB_GC_GUARD(jv);
     }
 }
 
@@ -1531,9 +1533,10 @@ void oj_dump_class(VALUE obj, int depth, Out out, bool as_ok) {
 }
 
 void oj_dump_obj_to_s(VALUE obj, Out out) {
-    volatile VALUE rstr = oj_safe_string_convert(obj);
+    VALUE rstr = oj_safe_string_convert(obj);
 
     oj_dump_cstr(RSTRING_PTR(rstr), RSTRING_LEN(rstr), 0, 0, out);
+    RB_GC_GUARD(rstr);
 }
 
 void oj_dump_raw(const char *str, size_t cnt, Out out) {

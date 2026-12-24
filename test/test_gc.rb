@@ -128,6 +128,20 @@ class GCTest < Minitest::Test
     end
   end
 
+  # The String that to_s returns is only referenced from C while it is copied.
+  # Its buffer is freed, and the output broken, when it is not guarded.
+  def test_dump_to_s_string_gc
+    obj = Object.new
+    obj.define_singleton_method(:to_s) { 'abcdefgh' * 5000 }
+    num = BigDecimal("1.#{'2345678' * 5000}")
+    [[obj, :compat], [num, :strict], [num, :null], [num, :wab], [num, :rails]].each do |value, mode|
+      GC.stress = false
+      expected = Oj.dump([value], mode: mode)
+      GC.stress = true
+      assert_equal(expected, Oj.dump([value], mode: mode), mode)
+    end
+  end
+
   # The first GC after the trigger runs while the output buffer grows, so the
   # class name moves between being looked up and being written.
   def test_class_name_moved_while_dumping

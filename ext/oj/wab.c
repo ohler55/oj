@@ -228,13 +228,14 @@ static void dump_obj(VALUE obj, int depth, Out out, bool as_ok) {
     if (rb_cTime == clas) {
         dump_time(obj, out);
     } else if (oj_bigdecimal_class == clas) {
-        volatile VALUE rstr = oj_safe_string_convert(obj);
-        const char    *str  = RSTRING_PTR(rstr);
+        VALUE       rstr = oj_safe_string_convert(obj);
+        const char *str  = RSTRING_PTR(rstr);
 
         if (0 == strcasecmp("Infinity", str) || 0 == strcasecmp("-Infinity", str) || 0 == strcasecmp("NaN", str)) {
             raise_wab(obj);
         }
         oj_dump_raw(str, RSTRING_LEN(rstr), out);
+        RB_GC_GUARD(rstr);
     } else if (resolve_wab_uuid_class() == clas) {
         oj_dump_str(oj_safe_string_convert(obj), depth, out, false);
     } else if (resolve_uri_http_class() == clas) {
