@@ -129,6 +129,47 @@ class ScpTest < Minitest::Test
                   [:add_value, []]], handler.calls)
   end
 
+  class GCInArrayEndHandler < Oj::ScHandler
+    attr_reader :values
+
+    def initialize
+      @values = []
+      @end_cnt = 0
+    end
+
+    def array_start
+      [:array]
+    end
+
+    def array_end
+      return if 5 < (@end_cnt += 1)
+
+      GC.start
+      1000.times { [:other] }
+    end
+
+    def array_append(array, value)
+      @values << value.first
+      array << value
+    end
+
+    def add_value(value)
+      @values << value.first
+    end
+  end
+
+  # The value stack moves to the heap once the nesting is deeper than 64, and
+  # the GC no longer finds an array there after it is popped.
+  def test_array_end_gc
+    depth = 70
+    json = ('[' * depth) + (']' * depth)
+    [json, StringIO.new(json)].each do |input|
+      handler = GCInArrayEndHandler.new
+      Oj.sc_parse(handler, input)
+      assert_equal([:array] * depth, handler.values)
+    end
+  end
+
   def test_hash_empty
     handler = AllHandler.new()
     json = %{{}}

@@ -632,9 +632,13 @@ static void array_end(ParseInfo pi) {
                         "expected %s, not an array close",
                         oj_stack_next_string(array->next));
     } else {
+        // Nothing marks the entry once it is popped, and the end_array()
+        // callback can run Ruby code that triggers a GC.
+        VALUE v = array->val;
+
         stack_pop(&pi->stack);
         pi->end_array(pi);
-        add_value(pi, array->val);
+        add_value(pi, v);
     }
 }
 
