@@ -39,9 +39,9 @@ static void dump_obj_as_str(VALUE obj, int depth, Out out) {
 }
 
 static void bigdecimal_dump(VALUE obj, int depth, Out out) {
-    volatile VALUE rstr = oj_safe_string_convert(obj);
-    const char    *str  = RSTRING_PTR(rstr);
-    size_t         len  = RSTRING_LEN(rstr);
+    VALUE       rstr = oj_safe_string_convert(obj);
+    const char *str  = RSTRING_PTR(rstr);
+    size_t      len  = RSTRING_LEN(rstr);
 
     if (0 == strcasecmp("NaN", str)) {
         str = oj_nan_str(obj, out->opts->dump_opts.nan_dump, out->opts->mode, true, true, &len);
@@ -57,6 +57,7 @@ static void bigdecimal_dump(VALUE obj, int depth, Out out) {
     } else {
         oj_dump_raw(str, len, out);
     }
+    RB_GC_GUARD(rstr);
 }
 
 static ID real_id = 0;
@@ -446,7 +447,6 @@ static void dump_odd(VALUE obj, Odd odd, VALUE clas, int depth, Out out) {
         if (Qundef == v || T_STRING != rb_type(v)) {
             rb_raise(rb_eEncodingError, "Invalid type for raw JSON.\n");
         } else {
-            const char *s    = RSTRING_PTR(v);
             size_t      len  = RSTRING_LEN(v);
             const char *name = *odd->attr_names;
             size_t      nlen = strlen(name);
@@ -457,8 +457,9 @@ static void dump_odd(VALUE obj, Odd odd, VALUE clas, int depth, Out out) {
             *out->cur++ = '"';
             APPEND_CHARS(out->cur, name, nlen);
             APPEND_CHARS(out->cur, "\":", 2);
-            APPEND_CHARS(out->cur, s, len);
+            APPEND_CHARS(out->cur, RSTRING_PTR(v), len);
             *out->cur = '\0';
+            RB_GC_GUARD(v);
         }
     } else {
         size = d2 * out->indent + 1;
@@ -504,9 +505,8 @@ static VALUE dump_common(VALUE obj, int depth, Out out) {
     if (Yes == out->opts->raw_json && rb_respond_to(obj, oj_raw_json_id)) {
         oj_dump_raw_json(obj, depth, out);
     } else if (Yes == out->opts->to_json && rb_respond_to(obj, oj_to_json_id)) {
-        volatile VALUE rs;
-        const char    *s;
-        size_t         len;
+        VALUE  rs;
+        size_t len;
 
         TRACE(out->opts->trace, "to_json", obj, depth + 1, TraceRubyIn);
         if (0 == rb_obj_method_arity(obj, oj_to_json_id)) {
@@ -516,12 +516,12 @@ static VALUE dump_common(VALUE obj, int depth, Out out) {
         }
         TRACE(out->opts->trace, "to_json", obj, depth + 1, TraceRubyOut);
         StringValue(rs);
-        s   = RSTRING_PTR(rs);
         len = RSTRING_LEN(rs);
 
         assure_size(out, len + 1);
-        APPEND_CHARS(out->cur, s, len);
+        APPEND_CHARS(out->cur, RSTRING_PTR(rs), len);
         *out->cur = '\0';
+        RB_GC_GUARD(rs);
     } else if (Yes == out->opts->as_json && rb_respond_to(obj, oj_as_json_id)) {
         volatile VALUE aj;
 
@@ -536,9 +536,10 @@ static VALUE dump_common(VALUE obj, int depth, Out out) {
         TRACE(out->opts->trace, "as_json", obj, depth + 1, TraceRubyOut);
         // Catch the obvious brain damaged recursive dumping.
         if (aj == obj) {
-            volatile VALUE rstr = oj_safe_string_convert(obj);
+            VALUE rstr = oj_safe_string_convert(obj);
 
             oj_dump_cstr(RSTRING_PTR(rstr), RSTRING_LEN(rstr), false, false, out);
+            RB_GC_GUARD(rstr);
         } else {
             oj_dump_custom_val(aj, depth, out, true);
         }
