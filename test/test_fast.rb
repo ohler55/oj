@@ -808,7 +808,10 @@ class DocTest < Minitest::Test
   # A JSON document with no root such as an empty, whitespace only, or comment
   # only document has no leaf to navigate to. The Doc API should report the
   # empty document instead of dereferencing the missing root.
-  NO_ROOT_JSON = ['', ' ', "\t\r\n ", '// comment', "// comment\n", '/* comment */', "\xEF\xBB\xBF"].freeze
+  NO_ROOT_JSON = [
+    '', ' ', "\t\r\n ", '// comment', "// comment\n", '/* comment */',
+    "\xEF\xBB\xBF", "\0", "\xEF\xBB\xBF\0"
+  ].freeze
 
   def test_no_root_doc
     NO_ROOT_JSON.each do |json|
@@ -1030,8 +1033,7 @@ class DocTest < Minitest::Test
     inputs = [
       '{"a":1}xyz', '[1,2]xyz', '"abc"xyz', '1.5 x', '1 2',
       '1,2', '1]', '1}', 'truefalse', 'truex', 'falsex', 'nullx',
-      '{"a":1}{"b":2}', '{"a":1} /x', "{\"a\":1}\0xyz", "{\"a\":1}\0",
-      "1\0", "true\0", "\"a\"\0"
+      '{"a":1}{"b":2}', '{"a":1} /x', "{\"a\":1}\0xyz"
     ]
     inputs.each do |json|
       assert_raises(Oj::ParseError, json.inspect) { Oj::Doc.open(json) { |doc| doc.fetch } }
@@ -1058,12 +1060,52 @@ class DocTest < Minitest::Test
     end
   end
 
+  def test_trailing_nul_padding
+    cases = [
+      ["{\"a\":1}\0", { 'a' => 1 }],
+      ["1\0", 1],
+      ["true\0", true],
+      ["\"a\"\0", 'a'],
+      [['{"a":1}'].pack('a16'), { 'a' => 1 }],
+      ["{\"a\":1} \0\0", { 'a' => 1 }],
+    ]
+    cases.each do |json, expected|
+      assert_equal(expected, Oj::Doc.open(json) { |doc| doc.fetch }, json.inspect)
+      doc = Oj::Doc.open(json)
+      begin
+        assert_equal(expected, doc.fetch, json.inspect)
+      ensure
+        doc.close
+      end
+      assert_equal(expected, Oj::Doc.parse(json) { |d| d.fetch }, json.inspect)
+      doc = Oj::Doc.parse(json)
+      begin
+        assert_equal(expected, doc.fetch, json.inspect)
+      ensure
+        doc.close
+      end
+      Tempfile.create(['doc_nul_pad', '.json']) do |f|
+        f.binmode
+        f.write(json)
+        f.flush
+        assert_equal(expected, Oj::Doc.open_file(f.path) { |d| d.fetch }, json.inspect)
+        doc = Oj::Doc.open_file(f.path)
+        begin
+          assert_equal(expected, doc.fetch, json.inspect)
+        ensure
+          doc.close
+        end
+      end
+    end
+  end
+
   def test_invalid_root_and_raw_nul
     inputs = [
       '#', 'xyz', 'Infinity', 'NaN', '.5', '}', ']', ',', ':',
-      "\0", "\0{\"a\":1}", "\xEF", "\xEF\xBB", "\xEF\xBB\xBF\0",
+      "\0{\"a\":1}", "\xEF", "\xEF\xBB",
       "\xEF\xBB\xBF\xEF\xBB\xBF{\"a\":1}",
-      "// comment\0xyz", "\"x\0y\"", "{\"a\":\"x\0y\"}", "{\"a\0b\":1}"
+      "// comment\0xyz", "\"x\0y\"", "{\"a\":\"x\0y\"}", "{\"a\0b\":1}",
+      "[1\0]", "{\"a\":1\0}"
     ]
     inputs.each do |json|
       assert_raises(Oj::ParseError, json.inspect) { Oj::Doc.open(json) { |doc| doc.fetch } }

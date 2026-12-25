@@ -739,6 +739,9 @@ static VALUE protect_open_proc(VALUE x) {
     pi->doc->data = read_next(pi);  // parse
     end           = pi->s;
     next_non_white(pi);
+    while (pi->s < pi->end && '\0' == *pi->s) {
+        pi->s++;
+    }
     if (pi->s < pi->end) {
         if (NULL == pi->doc->data) {
             fast_error(pi, "unexpected character");
