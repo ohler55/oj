@@ -239,6 +239,8 @@ typedef struct _leaf {
         struct _leaf *elements;  // array and hash elements
         VALUE         value;
     };
+    size_t  key_len;
+    size_t  str_len;
     uint8_t rtype;
     uint8_t parent_type;
     uint8_t value_type;

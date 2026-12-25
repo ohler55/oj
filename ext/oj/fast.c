@@ -72,15 +72,15 @@ static Leaf  read_true(ParseInfo pi);
 static Leaf  read_false(ParseInfo pi);
 static Leaf  read_nil(ParseInfo pi);
 static void  next_non_white(ParseInfo pi);
-static char *read_quoted_value(ParseInfo pi);
+static char *read_quoted_value(ParseInfo pi, size_t *lenp);
 static void  skip_comment(ParseInfo pi);
 
 static VALUE protect_open_proc(VALUE x);
 static VALUE parse_json(VALUE clas, char *json, size_t len, bool given);
 static void  each_leaf(Doc doc, VALUE self, Leaf *stack, size_t depth);
-static int   move_step(Doc doc, const char *path, int loc);
-static Leaf  get_doc_leaf(Doc doc, const char *path);
-static Leaf  get_leaf(Leaf *stack, Leaf *lp, const char *path);
+static int   move_step(Doc doc, const char *path, const char *end, int loc);
+static Leaf  get_doc_leaf(Doc doc, const char *path, size_t plen);
+static Leaf  get_leaf(Leaf *stack, Leaf *lp, const char *path, const char *end);
 static void  each_value(Doc doc, Leaf leaf, VALUE self);
 
 VALUE oj_doc_class = Qundef;
@@ -206,7 +206,7 @@ static VALUE leaf_value(Doc doc, Leaf leaf) {
         case T_FIXNUM: leaf_fixnum_value(leaf); break;
         case T_FLOAT: leaf_float_value(leaf); break;
         case T_STRING:
-            leaf->value      = rb_utf8_str_new_cstr(leaf->str);
+            leaf->value      = rb_utf8_str_new(leaf->str, (long)leaf->str_len);
             leaf->value_type = RUBY_VAL;
             break;
         case T_ARRAY: return leaf_array_value(doc, leaf); break;
@@ -340,7 +340,7 @@ static VALUE leaf_hash_value(Doc doc, Leaf leaf) {
         volatile VALUE key;
 
         do {
-            key = rb_utf8_str_new_cstr(e->key);
+            key = rb_utf8_str_new(e->key, (long)e->key_len);
             rb_hash_aset(h, key, leaf_value(doc, e));
             e = e->next;
         } while (e != first);
@@ -385,8 +385,9 @@ static Leaf read_next(ParseInfo pi) {
 static Leaf read_obj(ParseInfo pi) {
     Leaf        h = leaf_new(pi->doc, T_HASH);
     char       *end;
-    const char *key = 0;
-    Leaf        val = 0;
+    const char *key  = 0;
+    size_t      klen = 0;
+    Leaf        val  = 0;
 
     pi->s++;
     next_non_white(pi);
@@ -396,9 +397,10 @@ static Leaf read_obj(ParseInfo pi) {
     }
     while (1) {
         next_non_white(pi);
-        key = 0;
-        val = 0;
-        if ('"' != *pi->s || 0 == (key = read_quoted_value(pi))) {
+        key  = 0;
+        klen = 0;
+        val  = 0;
+        if ('"' != *pi->s || 0 == (key = read_quoted_value(pi, &klen))) {
             raise_error("unexpected character", pi->str, pi->s);
         }
         next_non_white(pi);
@@ -413,6 +415,7 @@ static Leaf read_obj(ParseInfo pi) {
         }
         end              = pi->s;
         val->key         = key;
+        val->key_len     = klen;
         val->parent_type = T_HASH;
         leaf_append_element(h, val);
         next_non_white(pi);
@@ -471,7 +474,7 @@ static Leaf read_array(ParseInfo pi) {
 static Leaf read_str(ParseInfo pi) {
     Leaf leaf = leaf_new(pi->doc, T_STRING);
 
-    leaf->str = read_quoted_value(pi);
+    leaf->str = read_quoted_value(pi, &leaf->str_len);
 
     return leaf;
 }
@@ -615,7 +618,7 @@ static char *unicode_to_chars(ParseInfo pi, char *t, uint32_t code) {
 
 // Assume the value starts immediately and goes until the quote character is
 // reached again. Do not read the character after the terminating quote.
-static char *read_quoted_value(ParseInfo pi) {
+static char *read_quoted_value(ParseInfo pi, size_t *lenp) {
     char *value = 0;
     char *h     = pi->s;  // head
     char *t     = h;      // tail
@@ -682,6 +685,7 @@ static char *read_quoted_value(ParseInfo pi) {
             *t = *h;
         }
     }
+    *lenp = (size_t)(t - value);
     *t    = '\0';  // terminate value
     pi->s = h + 1;
 
@@ -896,14 +900,15 @@ static VALUE parse_json(VALUE clas, char *json, size_t len, bool given) {
     return result;
 }
 
-static Leaf get_doc_leaf(Doc doc, const char *path) {
+static Leaf get_doc_leaf(Doc doc, const char *path, size_t plen) {
     Leaf leaf = *doc->where;
 
     if (0 != doc->data && 0 != path) {
-        Leaf  stack[MAX_STACK];
-        Leaf *lp;
+        const char *end = path + plen;
+        Leaf        stack[MAX_STACK];
+        Leaf       *lp;
 
-        if ('/' == *path) {
+        if (path < end && '/' == *path) {
             path++;
             *stack = doc->data;
             lp     = stack;
@@ -919,16 +924,16 @@ static Leaf get_doc_leaf(Doc doc, const char *path) {
             memcpy(stack, doc->where_path, sizeof(Leaf) * (cnt + 1));
             lp = stack + cnt;
         }
-        return get_leaf(stack, lp, path);
+        return get_leaf(stack, lp, path, end);
     }
     return leaf;
 }
 
-static const char *next_slash(const char *s) {
-    for (; '\0' != *s; s++) {
+static const char *next_slash(const char *s, const char *end) {
+    for (; s < end; s++) {
         if ('\\' == *s) {
             s++;
-            if ('\0' == *s) {
+            if (s >= end) {
                 break;
             }
         } else if ('/' == *s) {
@@ -938,33 +943,35 @@ static const char *next_slash(const char *s) {
     return NULL;
 }
 
-static bool key_match(const char *pat, const char *key, int plen) {
-    for (; 0 < plen; plen--, pat++, key++) {
-        if ('\\' == *pat) {
-            plen--;
+static bool key_match(const char *pat, size_t plen, const char *key, size_t klen) {
+    const char *pend = pat + plen;
+    const char *kend = key + klen;
+
+    for (; pat < pend; pat++, key++) {
+        if ('\\' == *pat && pat + 1 < pend) {
             pat++;
         }
-        if (*pat != *key) {
+        if (key >= kend || *pat != *key) {
             return false;
         }
     }
-    return '\0' == *key;
+    return key == kend;
 }
 
-static Leaf get_leaf(Leaf *stack, Leaf *lp, const char *path) {
+static Leaf get_leaf(Leaf *stack, Leaf *lp, const char *path, const char *end) {
     Leaf leaf = *lp;
 
     if (MAX_STACK <= (lp + 1) - stack) {
         rb_raise(rb_const_get_at(Oj, rb_intern("DepthError")), "Path too deep. Limit is %d levels.", MAX_STACK);
     }
-    if ('\0' != *path) {
-        if ('.' == *path && '.' == *(path + 1)) {
+    if (path < end) {
+        if (path + 1 < end && '.' == *path && '.' == *(path + 1)) {
             path += 2;
-            if ('/' == *path) {
+            if (path < end && '/' == *path) {
                 path++;
             }
             if (stack < lp) {
-                leaf = get_leaf(stack, lp - 1, path);
+                leaf = get_leaf(stack, lp - 1, path, end);
             } else {
                 return 0;
             }
@@ -983,17 +990,17 @@ static Leaf get_leaf(Leaf *stack, Leaf *lp, const char *path) {
             if (T_ARRAY == type) {
                 int cnt = 0;
 
-                for (; '0' <= *path && *path <= '9'; path++) {
+                for (; path < end && '0' <= *path && *path <= '9'; path++) {
                     cnt = cnt * 10 + (*path - '0');
                 }
-                if ('/' == *path) {
+                if (path < end && '/' == *path) {
                     path++;
                 }
                 do {
                     if (1 >= cnt) {
                         lp++;
                         *lp  = e;
-                        leaf = get_leaf(stack, lp, path);
+                        leaf = get_leaf(stack, lp, path, end);
                         break;
                     }
                     cnt--;
@@ -1001,22 +1008,22 @@ static Leaf get_leaf(Leaf *stack, Leaf *lp, const char *path) {
                 } while (e != first);
             } else if (T_HASH == type) {
                 const char *key   = path;
-                const char *slash = next_slash(path);
-                int         klen;
+                const char *slash = next_slash(path, end);
+                size_t      klen;
 
                 leaf = NULL;
                 if (0 == slash) {
-                    klen = (int)strlen(key);
-                    path += klen;
+                    klen = (size_t)(end - key);
+                    path = end;
                 } else {
-                    klen = (int)(slash - key);
-                    path += klen + 1;
+                    klen = (size_t)(slash - key);
+                    path = slash + 1;
                 }
                 do {
-                    if (key_match(key, e->key, klen)) {
+                    if (key_match(key, klen, e->key, e->key_len)) {
                         lp++;
                         *lp  = e;
-                        leaf = get_leaf(stack, lp, path);
+                        leaf = get_leaf(stack, lp, path, end);
                         break;
                     }
                     e = e->next;
@@ -1061,11 +1068,11 @@ static void each_leaf(Doc doc, VALUE self, Leaf *stack, size_t depth) {
     }
 }
 
-static int move_step(Doc doc, const char *path, int loc) {
+static int move_step(Doc doc, const char *path, const char *end, int loc) {
     if (MAX_STACK <= (doc->where + 1) - doc->where_path) {
         rb_raise(rb_const_get_at(Oj, rb_intern("DepthError")), "Path too deep. Limit is %d levels.", MAX_STACK);
     }
-    if ('\0' == *path) {
+    if (path >= end) {
         loc = 0;
     } else {
         Leaf leaf;
@@ -1075,19 +1082,19 @@ static int move_step(Doc doc, const char *path, int loc) {
         if (0 == doc->where || 0 == (leaf = *doc->where)) {
             return loc;
         }
-        if ('.' == *path && '.' == *(path + 1)) {
+        if (path + 1 < end && '.' == *path && '.' == *(path + 1)) {
             Leaf init = *doc->where;
 
             path += 2;
             if (doc->where == doc->where_path) {
                 return loc;
             }
-            if ('/' == *path) {
+            if (path < end && '/' == *path) {
                 path++;
             }
             *doc->where = 0;
             doc->where--;
-            loc = move_step(doc, path, loc + 1);
+            loc = move_step(doc, path, end, loc + 1);
             if (0 != loc) {
                 doc->where++;
                 *doc->where = init;
@@ -1099,19 +1106,19 @@ static int move_step(Doc doc, const char *path, int loc) {
             if (T_ARRAY == leaf->rtype) {
                 int cnt = 0;
 
-                for (; '0' <= *path && *path <= '9'; path++) {
+                for (; path < end && '0' <= *path && *path <= '9'; path++) {
                     cnt = cnt * 10 + (*path - '0');
                 }
-                if ('/' == *path) {
+                if (path < end && '/' == *path) {
                     path++;
-                } else if ('\0' != *path) {
+                } else if (path < end) {
                     return loc;
                 }
                 do {
                     if (1 >= cnt) {
                         doc->where++;
                         *doc->where = e;
-                        loc         = move_step(doc, path, loc + 1);
+                        loc         = move_step(doc, path, end, loc + 1);
                         if (0 != loc) {
                             *doc->where = 0;
                             doc->where--;
@@ -1123,21 +1130,21 @@ static int move_step(Doc doc, const char *path, int loc) {
                 } while (e != first);
             } else if (T_HASH == leaf->rtype) {
                 const char *key   = path;
-                const char *slash = next_slash(path);
-                int         klen;
+                const char *slash = next_slash(path, end);
+                size_t      klen;
 
                 if (0 == slash) {
-                    klen = (int)strlen(key);
-                    path += klen;
+                    klen = (size_t)(end - key);
+                    path = end;
                 } else {
-                    klen = (int)(slash - key);
-                    path += klen + 1;
+                    klen = (size_t)(slash - key);
+                    path = slash + 1;
                 }
                 do {
-                    if (key_match(key, e->key, klen)) {
+                    if (key_match(key, klen, e->key, e->key_len)) {
                         doc->where++;
                         *doc->where = e;
-                        loc         = move_step(doc, path, loc + 1);
+                        loc         = move_step(doc, path, end, loc + 1);
                         if (0 != loc) {
                             *doc->where = 0;
                             doc->where--;
@@ -1307,23 +1314,26 @@ static VALUE doc_open_file(VALUE clas, VALUE filename) {
     return obj;
 }
 
-static size_t esc_strlen(const char *s) {
-    size_t cnt = 0;
+static size_t esc_strlen(const char *s, size_t len) {
+    size_t cnt = len;
+    size_t i;
 
-    for (; '\0' != *s; s++, cnt++) {
-        if ('/' == *s) {
+    for (i = 0; i < len; i++) {
+        if ('/' == s[i]) {
             cnt++;
         }
     }
     return cnt;
 }
 
-static char *append_key(char *p, const char *key) {
-    for (; '\0' != *key; p++, key++) {
-        if ('/' == *key) {
+static char *append_key(char *p, const char *key, size_t len) {
+    size_t i;
+
+    for (i = 0; i < len; i++, p++) {
+        if ('/' == key[i]) {
             *p++ = '\\';
         }
-        *p = *key;
+        *p = key[i];
     }
     return p;
 }
@@ -1353,7 +1363,7 @@ static VALUE doc_where(VALUE self) {
         for (lp = doc->where_path; lp <= doc->where; lp++) {
             leaf = *lp;
             if (T_HASH == leaf->parent_type) {
-                size += esc_strlen((*lp)->key) + 1;
+                size += esc_strlen((*lp)->key, (*lp)->key_len) + 1;
             } else if (T_ARRAY == leaf->parent_type) {
                 size += ((*lp)->index < 100) ? 3 : 11;
             }
@@ -1365,7 +1375,7 @@ static VALUE doc_where(VALUE self) {
         for (lp = doc->where_path; lp <= doc->where; lp++) {
             leaf = *lp;
             if (T_HASH == leaf->parent_type) {
-                p = append_key(p, (*lp)->key);
+                p = append_key(p, (*lp)->key, (*lp)->key_len);
             } else if (T_ARRAY == leaf->parent_type) {
                 p = ulong_fill(p, (*lp)->index);
             }
@@ -1415,7 +1425,7 @@ static VALUE doc_local_key(VALUE self) {
     }
     leaf = *doc->where;
     if (T_HASH == leaf->parent_type) {
-        key = rb_utf8_str_new_cstr(leaf->key);
+        key = rb_utf8_str_new(leaf->key, (long)leaf->key_len);
     } else if (T_ARRAY == leaf->parent_type) {
         key = LONG2NUM(leaf->index);
     }
@@ -1454,13 +1464,15 @@ static VALUE doc_type(int argc, VALUE *argv, VALUE self) {
     Doc         doc;
     Leaf        leaf;
     const char *path = 0;
+    size_t      plen = 0;
     VALUE       type = Qnil;
 
     if (1 <= argc) {
         path = StringValuePtr(*argv);
+        plen = (size_t)RSTRING_LEN(*argv);
     }
     doc = self_doc(self);
-    if (0 != (leaf = get_doc_leaf(doc, path))) {
+    if (0 != (leaf = get_doc_leaf(doc, path, plen))) {
         switch (leaf->rtype) {
         case T_NIL: type = rb_cNilClass; break;
         case T_TRUE: type = rb_cTrueClass; break;
@@ -1494,15 +1506,17 @@ static VALUE doc_fetch(int argc, VALUE *argv, VALUE self) {
     Leaf           leaf;
     volatile VALUE val  = Qnil;
     const char    *path = 0;
+    size_t         plen = 0;
 
     if (1 <= argc) {
         path = StringValuePtr(*argv);
+        plen = (size_t)RSTRING_LEN(*argv);
         if (2 == argc) {
             val = argv[1];
         }
     }
     doc = self_doc(self);
-    if (0 != (leaf = get_doc_leaf(doc, path))) {
+    if (0 != (leaf = get_doc_leaf(doc, path, plen))) {
         val = leaf_value(doc, leaf);
     }
     return val;
@@ -1518,10 +1532,11 @@ static VALUE doc_fetch(int argc, VALUE *argv, VALUE self) {
  */
 static VALUE doc_exists(VALUE self, VALUE str) {
     const char *path = StringValuePtr(str);
+    size_t      plen = (size_t)RSTRING_LEN(str);
     Doc         doc  = self_doc(self);
     Leaf        leaf;
 
-    if (0 != (leaf = get_doc_leaf(doc, path))) {
+    if (0 != (leaf = get_doc_leaf(doc, path, plen))) {
         if (NULL != leaf) {
             return Qtrue;
         }
@@ -1551,10 +1566,12 @@ static VALUE doc_each_leaf(int argc, VALUE *argv, VALUE self) {
         Leaf        stack[MAX_STACK];
         Doc         doc;
         const char *path = 0;
+        size_t      plen = 0;
         size_t      wlen;
 
         if (1 <= argc) {
             path = StringValuePtr(*argv);
+            plen = (size_t)RSTRING_LEN(*argv);
         }
         doc  = self_doc(self);
         wlen = doc->where - doc->where_path;
@@ -1562,11 +1579,13 @@ static VALUE doc_each_leaf(int argc, VALUE *argv, VALUE self) {
             memcpy(save_path, doc->where_path, sizeof(Leaf) * (wlen + 1));
         }
         if (0 != path) {
-            if ('/' == *path) {
+            const char *end = path + plen;
+
+            if (path < end && '/' == *path) {
                 doc->where = doc->where_path;
                 path++;
             }
-            if (0 != move_step(doc, path, 1)) {
+            if (0 != move_step(doc, path, end, 1)) {
                 if (0 < wlen) {
                     memcpy(doc->where_path, save_path, sizeof(Leaf) * (wlen + 1));
                 }
@@ -1598,15 +1617,16 @@ static VALUE doc_each_leaf(int argc, VALUE *argv, VALUE self) {
  */
 static VALUE doc_move(VALUE self, VALUE str) {
     const char *path = StringValuePtr(str);
+    const char *end  = path + RSTRING_LEN(str);
     Doc         doc  = self_doc(self);
     int         loc;
 
-    if ('/' == *path) {
+    if (path < end && '/' == *path) {
         doc->where = doc->where_path;
         path++;
     }
-    if (0 != (loc = move_step(doc, path, 1))) {
-        rb_raise(rb_eArgError, "Failed to locate element %d of the path %s.", loc, path);
+    if (0 != (loc = move_step(doc, path, end, 1))) {
+        rb_raise(rb_eArgError, "Failed to locate element %d of the path %.*s.", loc, (int)(end - path), path);
     }
     return Qnil;
 }
@@ -1633,11 +1653,13 @@ static VALUE doc_each_child(int argc, VALUE *argv, VALUE self) {
         Leaf        save_path[MAX_STACK];
         Doc         doc;
         const char *path = 0;
+        size_t      plen = 0;
         size_t      wlen;
         Leaf       *where_orig;
 
         if (1 <= argc) {
             path = StringValuePtr(*argv);
+            plen = (size_t)RSTRING_LEN(*argv);
         }
         doc        = self_doc(self);
         where_orig = doc->where;
@@ -1646,11 +1668,13 @@ static VALUE doc_each_child(int argc, VALUE *argv, VALUE self) {
             memcpy(save_path, doc->where_path, sizeof(Leaf) * (wlen + 1));
         }
         if (0 != path) {
-            if ('/' == *path) {
+            const char *end = path + plen;
+
+            if (path < end && '/' == *path) {
                 doc->where = doc->where_path;
                 path++;
             }
-            if (0 != move_step(doc, path, 1)) {
+            if (0 != move_step(doc, path, end, 1)) {
                 if (0 < wlen) {
                     memcpy(doc->where_path, save_path, sizeof(Leaf) * (wlen + 1));
                 }
@@ -1715,13 +1739,15 @@ static VALUE doc_each_value(int argc, VALUE *argv, VALUE self) {
     if (rb_block_given_p()) {
         Doc         doc;
         const char *path = 0;
+        size_t      plen = 0;
         Leaf        leaf;
 
         if (1 <= argc) {
             path = StringValuePtr(*argv);
+            plen = (size_t)RSTRING_LEN(*argv);
         }
         doc = self_doc(self);
-        if (0 != (leaf = get_doc_leaf(doc, path))) {
+        if (0 != (leaf = get_doc_leaf(doc, path, plen))) {
             each_value(doc, leaf, self);
         }
     }
@@ -1746,6 +1772,7 @@ static VALUE doc_dump(int argc, VALUE *argv, VALUE self) {
     Doc         doc;
     Leaf        leaf;
     const char *path     = 0;
+    size_t      plen     = 0;
     const char *filename = 0;
 
     if (1 <= argc) {
@@ -1757,10 +1784,11 @@ static VALUE doc_dump(int argc, VALUE *argv, VALUE self) {
         }
         if (Qnil != *argv) {
             path = RSTRING_PTR(*argv);
+            plen = (size_t)RSTRING_LEN(*argv);
         }
     }
     doc = self_doc(self);
-    if (0 != (leaf = get_doc_leaf(doc, path))) {
+    if (0 != (leaf = get_doc_leaf(doc, path, plen))) {
         volatile VALUE rjson;
 
         if (0 == filename) {
