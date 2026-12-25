@@ -1235,6 +1235,12 @@ class DocTest < Minitest::Test
     end
 
     Oj::Doc.open('{"a":1}') do |doc|
+      e = assert_raises(ArgumentError) { doc.move('/x/y') }
+      assert_equal('Failed to locate element 1 of the path x/y.', e.message)
+
+      e = assert_raises(ArgumentError) { doc.move('/a"b\\c') }
+      assert_equal('Failed to locate element 1 of the path a"b\\c.', e.message)
+
       e = assert_raises(ArgumentError) { doc.move("/a\0b") }
       assert_equal('Failed to locate element 1 of the path "a\u0000b".', e.message)
 
