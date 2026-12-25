@@ -503,9 +503,8 @@ static Leaf read_num(ParseInfo pi) {
     char *start = pi->s;
     int   type  = T_FIXNUM;
     Leaf  leaf;
-    bool  has_int  = false;
-    bool  has_frac = true;
-    bool  has_exp  = true;
+    bool  has_digit = false;
+    bool  has_exp   = true;
 
     // read_next() sends a leading '+' here as well, and Oj.load() takes one.
     if ('-' == *pi->s || '+' == *pi->s) {
@@ -513,14 +512,13 @@ static Leaf read_num(ParseInfo pi) {
     }
     // digits
     for (; '0' <= *pi->s && *pi->s <= '9'; pi->s++) {
-        has_int = true;
+        has_digit = true;
     }
     if ('.' == *pi->s) {
-        type     = T_FLOAT;
-        has_frac = false;
+        type = T_FLOAT;
         pi->s++;
         for (; '0' <= *pi->s && *pi->s <= '9'; pi->s++) {
-            has_frac = true;
+            has_digit = true;
         }
     }
     if ('e' == *pi->s || 'E' == *pi->s) {
@@ -537,7 +535,7 @@ static Leaf read_num(ParseInfo pi) {
             has_exp = true;
         }
     }
-    if (!has_int || !has_frac || !has_exp || !is_value_end(*pi->s)) {
+    if (!has_digit || !has_exp || !is_value_end(*pi->s)) {
         fast_error(pi, "invalid number");
     }
     leaf      = leaf_new(pi->doc, type);

@@ -923,8 +923,7 @@ class DocTest < Minitest::Test
     tokens = [
       '-Infinity', '+Infinity', 'Infinity', 'NaN', '-NaN', '+NaN',
       '-', '+', '--1', '+-1', '-x', '+x', '1x', '0x1', '1_0',
-      '1.', '0.', '-1.', '+1.', '-0.', '1.e5', '-1.e5', '0.E-1',
-      '-e5', '+e5', '.5', '-.5', '+.5', '-.5e2', '+.5e2', '-.0', '+.0'
+      '-e5', '+e5', '+.', '-.', '-.e5', '+.e5', '.5'
     ]
     tokens.each do |tok|
       [tok, "[#{tok}]", %({"a":#{tok}})].each do |json|
@@ -935,13 +934,94 @@ class DocTest < Minitest::Test
       end
     end
 
-    ['-Infinity', '1.', '-', '1x', '-.5', '+.5'].each do |tok|
+    ['-Infinity', '-', '1x', '+.', '-.e5', '.5'].each do |tok|
       Tempfile.create(['doc_malformed_num', '.json']) do |f|
         f.binmode
         f.write(tok)
         f.flush
         assert_raises(Oj::ParseError, tok) { Oj::Doc.open_file(f.path) { |doc| doc.fetch } }
         assert_raises(Oj::ParseError, tok) { Oj::Doc.open_file(f.path) }
+      end
+    end
+  end
+
+  def test_one_sided_decimal_tokens
+    ruby_34_or_later = Gem::Version.new(RUBY_VERSION) >= Gem::Version.new('3.4.0')
+    leading_dot = [
+      ['-.5', -0.5],
+      ['+.5', 0.5],
+      ['-.5e2', -50.0],
+      ['+.5e2', 50.0],
+      ['-.0', -0.0],
+      ['+.0', 0.0],
+    ]
+    trailing_dot = [
+      ['1.', 1.0],
+      ['0.', 0.0],
+      ['-1.', -1.0],
+      ['+1.', 1.0],
+      ['-0.', -0.0],
+      ['1.e5', 100_000.0],
+      ['-1.e5', -100_000.0],
+      ['0.E-1', 0.0],
+    ]
+
+    check_doc = lambda do |doc, json, expected, check_fetch|
+      assert_equal(json, doc.dump, json)
+      assert_equal(expected, doc.fetch, json) if check_fetch
+    end
+
+    [
+      [leading_dot, true],
+      [trailing_dot, ruby_34_or_later],
+    ].each do |cases, check_fetch|
+      cases.each do |tok, expected|
+        [
+          [tok, expected],
+          ["[#{tok}]", [expected]],
+          [%({"a":#{tok}}), { 'a' => expected }],
+        ].each do |json, exp|
+          Oj::Doc.open(json) do |doc|
+            assert_equal(Float, doc.type, json) if json == tok
+            check_doc.call(doc, json, exp, check_fetch)
+          end
+          doc = Oj::Doc.open(json)
+          begin
+            check_doc.call(doc, json, exp, check_fetch)
+          ensure
+            doc.close
+          end
+          Oj::Doc.parse(json) { |d| check_doc.call(d, json, exp, check_fetch) }
+          doc = Oj::Doc.parse(json)
+          begin
+            check_doc.call(doc, json, exp, check_fetch)
+          ensure
+            doc.close
+          end
+        end
+      end
+    end
+
+    [
+      ['1.', 1.0, ruby_34_or_later],
+      ['-.5', -0.5, true],
+      ['+.5', 0.5, true],
+    ].each do |tok, expected, check_fetch|
+      Tempfile.create(['doc_decimal_num', '.json']) do |f|
+        f.binmode
+        f.write(tok)
+        f.flush
+        Oj::Doc.open_file(f.path) do |doc|
+          assert_equal(Float, doc.type, tok)
+          check_doc.call(doc, tok, expected, check_fetch)
+        end
+        doc = Oj::Doc.open_file(f.path)
+        begin
+          assert_equal(Float, doc.type, tok)
+          check_doc.call(doc, tok, expected, check_fetch)
+        ensure
+          doc.close
+        end
       end
     end
   end
