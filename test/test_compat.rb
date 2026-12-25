@@ -1629,6 +1629,17 @@ class CompatJuice < Minitest::Test
           nil
         end
       end
+      class CircularNode
+        def to_json(*a)
+          {'a' => self}.to_json(*a)
+        end
+      end
+      class DepthSetter
+        def to_json(state)
+          state.depth = 5
+          '1'
+        end
+      end
       def try
         yield
       rescue StandardError => e
@@ -1648,6 +1659,10 @@ class CompatJuice < Minitest::Test
           lines << try { JSON.pretty_generate(obj, JSON::State.new(h)) } << try { JSON::State.new(h).generate(obj) }
         end
       end
+
+      lines << try { JSON.pretty_generate(CircularNode.new, JSON::State.new) }
+      state = JSON::State.new
+      lines << JSON.pretty_generate([DepthSetter.new], state) << state.depth
 
       hash = {indent: '#'}.freeze
       to_hash = Object.new
@@ -1677,6 +1692,7 @@ class CompatJuice < Minitest::Test
                     %{["\u00e9"]}, %{["\u00e9"]},
                     '[[1]]', '[[1]]', '[NaN]', '[NaN]', %{["\u00e9"]}, %{["\u00e9"]},
                     '[[1]]', '[[1]]', 'JSON::GeneratorError', 'JSON::GeneratorError', '["\\u00e9"]', '["\\u00e9"]',
+                    'JSON::NestingError', '[1]', '0',
                     pretty, pretty, pretty, "[\n#1\n]", "[\n#1\n]",
                     'TypeError', 'TypeError', 'TypeError', 'TypeError', 'TypeError', 'TypeError'].map(&:inspect), out.split("\n"))
     end

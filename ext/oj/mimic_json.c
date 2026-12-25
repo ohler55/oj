@@ -176,9 +176,9 @@ void oj_parse_mimic_dump_options(VALUE ropts, Options copts) {
         copts->dump_opts.use        = true;
     }
     // A to_json called while dumping is given a State with the depth reached so
-    // far and carries on from there. Only an indent needs it.
+    // far and carries on from there. In a Hash only an indent needs it.
     v = rb_hash_lookup(ropts, ID2SYM(rb_intern("depth")));
-    if (0 < copts->dump_opts.indent_size && T_FIXNUM == rb_type(v) && 0 < NUM2INT(v)) {
+    if ((copts->dump_opts.json_state || 0 < copts->dump_opts.indent_size) && T_FIXNUM == rb_type(v) && 0 < NUM2INT(v)) {
         copts->dump_opts.depth = NUM2INT(v);
         // The size of an indent is calculated as an int.
         if (INT_MAX / 32 < copts->dump_opts.depth) {
