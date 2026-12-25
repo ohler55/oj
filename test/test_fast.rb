@@ -914,8 +914,155 @@ class DocTest < Minitest::Test
   end
 
   def test_comment_not_terminated
-    ['/*', '/* comment', '[/* comment'].each do |json|
+    ['/*', '/* comment', '[/* comment', '{"a":1} /* comment', '[1,2] /* comment'].each do |json|
       assert_raises(Oj::ParseError, json) { Oj::Doc.open(json) { |doc| doc.fetch() } }
+    end
+  end
+
+  def test_malformed_sign_and_integer_tokens
+    tokens = [
+      '-Infinity', '+Infinity', 'Infinity', 'NaN', '-NaN',
+      '-', '+', '--1', '+-1', '-x', '+x', '1x', '0x1', '1_0',
+      '1.', '0.', '-1.', '+1.', '1.e5', '0.E-1', '-e5', '+e5', '.5'
+    ]
+    tokens.each do |tok|
+      [tok, "[#{tok}]", %({"a":#{tok}})].each do |json|
+        assert_raises(Oj::ParseError, json) { Oj::Doc.open(json) { |doc| doc.fetch } }
+        assert_raises(Oj::ParseError, json) { Oj::Doc.open(json) }
+        assert_raises(Oj::ParseError, json) { Oj::Doc.parse(json) { |doc| doc.fetch } }
+      end
+    end
+
+    Tempfile.create(['doc_malformed_num', '.json']) do |f|
+      f.binmode
+      f.write('-Infinity')
+      f.flush
+      assert_raises(Oj::ParseError) { Oj::Doc.open_file(f.path) { |doc| doc.fetch } }
+      assert_raises(Oj::ParseError) { Oj::Doc.open_file(f.path) }
+    end
+  end
+
+  def test_trailing_garbage
+    inputs = [
+      '{"a":1}xyz', '[1,2]xyz', '"abc"xyz', '1.5 x', '1 2',
+      '1,2', '1]', '1}', 'truefalse', 'truex', 'falsex', 'nullx',
+      '{"a":1}{"b":2}', '{"a":1} /x', "{\"a\":1}\0xyz", "1\0"
+    ]
+    inputs.each do |json|
+      assert_raises(Oj::ParseError, json.inspect) { Oj::Doc.open(json) { |doc| doc.fetch } }
+      assert_raises(Oj::ParseError, json.inspect) { Oj::Doc.open(json) }
+      assert_raises(Oj::ParseError, json.inspect) { Oj::Doc.parse(json) { |doc| doc.fetch } }
+      Tempfile.create(['doc_trailing', '.json']) do |f|
+        f.binmode
+        f.write(json)
+        f.flush
+        assert_raises(Oj::ParseError, json.inspect) { Oj::Doc.open_file(f.path) { |doc| doc.fetch } }
+      end
+    end
+
+    [
+      ['{"a":1}   ' + "\n\t ", { 'a' => 1 }],
+      ['{"a":1} // comment', { 'a' => 1 }],
+      ['{"a":1} /* c */', { 'a' => 1 }],
+      ['1 // c', 1],
+      ['1/*c*/', 1],
+      ['true // c', true],
+    ].each do |json, expected|
+      assert_equal(expected, Oj::Doc.open(json) { |doc| doc.fetch }, json)
+    end
+  end
+
+  def test_invalid_root_and_raw_nul
+    inputs = [
+      '#', 'xyz', 'Infinity', 'NaN', '.5', '}', ']', ',', ':',
+      "\0", "\0{\"a\":1}", "\xEF\xBB\xBF\xEF\xBB\xBF{\"a\":1}",
+      "// comment\0xyz", "\"x\0y\"", "{\"a\":\"x\0y\"}", "{\"a\0b\":1}"
+    ]
+    inputs.each do |json|
+      assert_raises(Oj::ParseError, json.inspect) { Oj::Doc.open(json) { |doc| doc.fetch } }
+      assert_raises(Oj::ParseError, json.inspect) { Oj::Doc.open(json) }
+      Tempfile.create(['doc_invalid_root', '.json']) do |f|
+        f.binmode
+        f.write(json)
+        f.flush
+        assert_raises(Oj::ParseError, json.inspect) { Oj::Doc.open_file(f.path) { |doc| doc.fetch } }
+      end
+    end
+  end
+
+  def test_escaped_nul_in_strings_and_keys
+    [
+      ['"x\\u0000y"', "x\0y"],
+      ['"\\u0000"', "\0"],
+      ['"\\u0000\\u0000"', "\0\0"],
+      ['"\\u0000x"', "\0x"],
+      ['"x\\u0000"', "x\0"],
+    ].each do |json, expected|
+      Oj::Doc.open(json) do |doc|
+        assert_equal(json, doc.dump)
+        assert_equal(expected, doc.fetch)
+        assert_equal(json, doc.dump)
+      end
+    end
+
+    json = '{"a\\u0000b":"x\\u0000y","a":"only_a","c\\u0000/d":{"\\u0000":["\\u0000\\u0000"]}}'
+    expected = { "a\0b" => "x\0y", 'a' => 'only_a', "c\0/d" => { "\0" => ["\0\0"] } }
+
+    check_doc = lambda do |doc|
+      assert_equal(json, doc.dump)
+      assert_equal(expected, doc.fetch('/'))
+      assert_equal(json, doc.dump)
+      assert_equal('only_a', doc.fetch('/a'))
+      assert_equal("x\0y", doc.fetch("/a\0b"))
+      assert(doc.exists?('/a'))
+      assert(doc.exists?("/a\0b"))
+      refute(doc.exists?("/a\0"))
+      assert_equal(String, doc.type("/a\0b"))
+
+      doc.move("/a\0b")
+      assert_equal("a\0b", doc.local_key)
+      assert_equal("/a\0b", doc.where)
+      assert_equal("x\0y", doc.fetch)
+
+      doc.move("/c\0\\/d/\0/1")
+      assert_equal("/c\0\\/d/\0/1", doc.where)
+      assert_equal("\0\0", doc.fetch)
+      assert_equal('"\\u0000\\u0000"', doc.dump)
+
+      leaves = {}
+      doc.each_leaf('/') { |d| leaves[d.where] = d.fetch }
+      assert_equal({ "/a\0b" => "x\0y", '/a' => 'only_a', "/c\0\\/d/\0/1" => "\0\0" }, leaves)
+
+      vals = []
+      doc.each_value("/c\0\\/d") { |v| vals << v }
+      assert_equal(["\0\0"], vals)
+
+      children = []
+      doc.each_child('/') { |d| children << d.local_key }
+      assert_equal(["a\0b", 'a', "c\0/d"], children)
+    end
+
+    Oj::Doc.open(json, &check_doc)
+    Oj::Doc.parse(json, &check_doc)
+
+    Dir.mktmpdir do |dir|
+      in_path = File.join(dir, 'in.json')
+      out_path = File.join(dir, 'out.json')
+      File.binwrite(in_path, json)
+      Oj::Doc.open_file(in_path) do |doc|
+        check_doc.call(doc)
+        doc.dump('/', out_path)
+      end
+      assert_equal(json, File.binread(out_path).chomp)
+    end
+
+    # Key prefix before NUL must not falsely match a key containing NUL.
+    Oj::Doc.open('{"a\\u0000b":1}') do |doc|
+      refute(doc.exists?('/a'))
+      assert_nil(doc.fetch('/a'))
+      assert_raises(ArgumentError) { doc.move('/a') }
+      assert_equal(1, doc.fetch("/a\0b"))
+      refute(doc.exists?('/a\\'))
     end
   end
 
