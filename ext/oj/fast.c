@@ -479,8 +479,9 @@ static Leaf read_num(ParseInfo pi) {
     char *start = pi->s;
     int   type  = T_FIXNUM;
     Leaf  leaf;
-    int   dcnt = 0;
-    int   ecnt = 1;
+    bool  has_digit = false;
+    bool  has_frac  = true;
+    bool  has_exp   = true;
 
     // read_next() sends a leading '+' here as well, and Oj.load() takes one.
     if ('-' == *pi->s || '+' == *pi->s) {
@@ -488,31 +489,32 @@ static Leaf read_num(ParseInfo pi) {
     }
     // digits
     for (; '0' <= *pi->s && *pi->s <= '9'; pi->s++) {
-        dcnt++;
+        has_digit = true;
     }
     if ('.' == *pi->s) {
-        type = T_FLOAT;
+        type     = T_FLOAT;
+        has_frac = false;
         pi->s++;
         for (; '0' <= *pi->s && *pi->s <= '9'; pi->s++) {
-            dcnt++;
+            has_digit = true;
+            has_frac  = true;
         }
     }
     if ('e' == *pi->s || 'E' == *pi->s) {
         // An exponent makes it a float whether or not a '.' was seen. Without
         // this leaf_fixnum_value() stops reading at the 'e' and the exponent is
         // dropped.
-        type = T_FLOAT;
+        type    = T_FLOAT;
+        has_exp = false;
         pi->s++;
         if ('-' == *pi->s || '+' == *pi->s) {
             pi->s++;
         }
-        for (ecnt = 0; '0' <= *pi->s && *pi->s <= '9'; pi->s++) {
-            ecnt++;
+        for (; '0' <= *pi->s && *pi->s <= '9'; pi->s++) {
+            has_exp = true;
         }
     }
-    // A float is converted with rb_cstr_to_dbl(), which has to be given
-    // something it can convert.
-    if (T_FLOAT == type && (0 == dcnt || 0 == ecnt || !is_value_end(*pi->s))) {
+    if (!has_digit || !has_frac || !has_exp || !is_value_end(*pi->s)) {
         raise_error("invalid number", pi->str, pi->s);
     }
     leaf      = leaf_new(pi->doc, type);
