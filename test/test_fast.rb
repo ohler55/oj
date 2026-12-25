@@ -154,7 +154,9 @@ class DocTest < Minitest::Test
   # ends. The top level value has no closing delimiter to be terminated on, so
   # the leaf for a number ran to the end of the document.
   def test_top_level_number_is_terminated
-    Oj::Doc.open('1.5 x') { |doc| assert_in_delta(1.5, doc.fetch) }
+    Oj::Doc.open('1.5 // comment') { |doc| assert_in_delta(1.5, doc.fetch) }
+    Oj::Doc.open('1.5/* comment */') { |doc| assert_in_delta(1.5, doc.fetch) }
+    Oj::Doc.open('1.5 ') { |doc| assert_in_delta(1.5, doc.fetch) }
     Oj::Doc.open('1.5') { |doc| assert_in_delta(1.5, doc.fetch) }
   end
 
@@ -806,7 +808,7 @@ class DocTest < Minitest::Test
   # A JSON document with no root such as an empty, whitespace only, or comment
   # only document has no leaf to navigate to. The Doc API should report the
   # empty document instead of dereferencing the missing root.
-  NO_ROOT_JSON = ['', ' ', "\t\r\n ", '// comment', "// comment\n", '/* comment */', '#', "\xEF\xBB\xBF"].freeze
+  NO_ROOT_JSON = ['', ' ', "\t\r\n ", '// comment', "// comment\n", '/* comment */', "\xEF\xBB\xBF"].freeze
 
   def test_no_root_doc
     NO_ROOT_JSON.each do |json|

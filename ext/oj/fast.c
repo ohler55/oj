@@ -49,6 +49,7 @@ typedef struct _doc {
 typedef struct _parseInfo {
     char *str;  // buffer being read from
     char *s;    // current position in buffer
+    char *end;  // end of buffer
     Doc   doc;
     void *stack_min;
 } *ParseInfo;
@@ -75,7 +76,7 @@ static char *read_quoted_value(ParseInfo pi);
 static void  skip_comment(ParseInfo pi);
 
 static VALUE protect_open_proc(VALUE x);
-static VALUE parse_json(VALUE clas, char *json, bool given);
+static VALUE parse_json(VALUE clas, char *json, size_t len, bool given);
 static void  each_leaf(Doc doc, VALUE self, Leaf *stack, size_t depth);
 static int   move_step(Doc doc, const char *path, int loc);
 static Leaf  get_doc_leaf(Doc doc, const char *path);
@@ -625,6 +626,9 @@ static char *read_quoted_value(ParseInfo pi) {
     for (; '"' != *h; h++, t++) {
         if ('\0' == *h) {
             pi->s = h;
+            if (h < pi->end) {
+                raise_error("NULL byte in string", pi->str, pi->s);
+            }
             raise_error("quoted string not terminated", pi->str, pi->s);
         } else if ('\\' == *h) {
             h++;
@@ -709,12 +713,22 @@ static void doc_free(Doc doc) {
 
 static VALUE protect_open_proc(VALUE x) {
     ParseInfo pi = (ParseInfo)x;
+    char     *end;
 
     pi->doc->data = read_next(pi);  // parse
+    end           = pi->s;
+    next_non_white(pi);
+    if (pi->s < pi->end) {
+        if (NULL == pi->doc->data) {
+            raise_error("unexpected character", pi->str, pi->s);
+        } else {
+            raise_error("unexpected characters after the JSON document", pi->str, pi->s);
+        }
+    }
     // read_obj() and read_array() terminate each value where it ends. The top
     // level value has no closing delimiter to do that on, so a number leaf runs
     // to the end of the document unless it is terminated here.
-    *pi->s          = '\0';
+    *end            = '\0';
     *pi->doc->where = pi->doc->data;
     pi->doc->where  = pi->doc->where_path;
     if (rb_block_given_p()) {
@@ -839,7 +853,7 @@ static size_t smallest_stack_size(void) {
     return size;
 }
 
-static VALUE parse_json(VALUE clas, char *json, bool given) {
+static VALUE parse_json(VALUE clas, char *json, size_t len, bool given) {
     struct _parseInfo pi;
     volatile VALUE    result = Qnil;
     Doc               doc;
@@ -849,12 +863,13 @@ static VALUE parse_json(VALUE clas, char *json, bool given) {
     doc = OJ_R_ALLOC_N(struct _doc, 1);
 
     // skip UTF-8 BOM if present
-    if (0xEF == (uint8_t)*json && 0xBB == (uint8_t)json[1] && 0xBF == (uint8_t)json[2]) {
+    if (3 <= len && 0xEF == (uint8_t)*json && 0xBB == (uint8_t)json[1] && 0xBF == (uint8_t)json[2]) {
         pi.str = json + 3;
     } else {
         pi.str = json;
     }
-    pi.s = pi.str;
+    pi.s   = pi.str;
+    pi.end = json + len;
     doc_init(doc);
     pi.doc = doc;
     // the stack grows down, let no more than parse_stack_limit of it be used
@@ -1183,11 +1198,12 @@ static VALUE doc_open(VALUE clas, VALUE str) {
     int            given = rb_block_given_p();
 
     Check_Type(str, T_STRING);
-    len  = RSTRING_LEN(str) + 1;
-    json = OJ_R_ALLOC_N(char, len);
+    len  = RSTRING_LEN(str);
+    json = OJ_R_ALLOC_N(char, len + 1);
 
-    memcpy(json, StringValuePtr(str), len);
-    obj = parse_json(clas, json, given);
+    memcpy(json, RSTRING_PTR(str), len);
+    json[len] = '\0';
+    obj       = parse_json(clas, json, len, given);
     // json is owned by the doc and freed by doc_free(); do not free it here.
     return obj;
 }
@@ -1285,7 +1301,7 @@ static VALUE doc_open_file(VALUE clas, VALUE filename) {
     fr.json = NULL;
     fr.len  = 0;
     rb_ensure(doc_file_body, (VALUE)&fr, doc_file_close, (VALUE)&fr);
-    obj = parse_json(clas, fr.json, given);
+    obj = parse_json(clas, fr.json, fr.len, given);
     // json is owned by the doc and freed by doc_free(); do not free it here.
     RB_GC_GUARD(filename);
     return obj;
