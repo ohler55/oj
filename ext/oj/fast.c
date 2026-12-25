@@ -47,15 +47,26 @@ typedef struct _doc {
 } *Doc;
 
 typedef struct _parseInfo {
-    char *str;  // buffer being read from
-    char *s;    // current position in buffer
-    char *end;  // end of buffer
-    Doc   doc;
-    void *stack_min;
+    char  *str;  // buffer being read from
+    char  *s;    // current position in buffer
+    char  *end;  // end of buffer
+    Doc    doc;
+    void  *stack_min;
+    size_t str_len;
 } *ParseInfo;
 
-static void  leaf_init(Leaf leaf, int type);
-static Leaf  leaf_new(Doc doc, int type);
+#ifndef NOINLINE
+#if defined(__GNUC__) || defined(__clang__)
+#define NOINLINE(x) __attribute__((__noinline__)) x
+#elif defined(_MSC_VER)
+#define NOINLINE(x) __declspec(noinline) x
+#else
+#define NOINLINE(x) x
+#endif
+#endif
+
+static void leaf_init(Leaf leaf, int type);
+NOINLINE(static Leaf leaf_new(Doc doc, int type));
 static void  leaf_append_element(Leaf parent, Leaf element);
 static VALUE leaf_value(Doc doc, Leaf leaf);
 static void  leaf_fixnum_value(Leaf leaf);
@@ -72,8 +83,11 @@ static Leaf  read_true(ParseInfo pi);
 static Leaf  read_false(ParseInfo pi);
 static Leaf  read_nil(ParseInfo pi);
 static void  next_non_white(ParseInfo pi);
-static char *read_quoted_value(ParseInfo pi, size_t *lenp);
+static char *read_quoted_value(ParseInfo pi);
 static void  skip_comment(ParseInfo pi);
+NORETURN(NOINLINE(static void fast_raise_error(ParseInfo pi, const char *msg, int line)));
+
+#define fast_error(pi, msg) fast_raise_error((pi), (msg), __LINE__)
 
 static VALUE protect_open_proc(VALUE x);
 static VALUE parse_json(VALUE clas, char *json, size_t len, bool given);
@@ -167,7 +181,11 @@ inline static void leaf_init(Leaf leaf, int type) {
     }
 }
 
-inline static Leaf leaf_new(Doc doc, int type) {
+static void fast_raise_error(ParseInfo pi, const char *msg, int line) {
+    _oj_raise_error(msg, pi->str, pi->s, __FILE__, line);
+}
+
+static Leaf leaf_new(Doc doc, int type) {
     Leaf leaf;
 
     if (0 == doc->batches || BATCH_SIZE == doc->batches->next_avail) {
@@ -238,7 +256,7 @@ static void skip_comment(ParseInfo pi) {
         }
         // The loop only ends on the null terminator so the comment was never
         // closed.
-        raise_error("comment not terminated", pi->str, pi->s);
+        fast_error(pi, "comment not terminated");
     } else if ('/' == *pi->s) {
         for (; 1; pi->s++) {
             switch (*pi->s) {
@@ -250,7 +268,7 @@ static void skip_comment(ParseInfo pi) {
             }
         }
     } else {
-        raise_error("invalid comment", pi->str, pi->s);
+        fast_error(pi, "invalid comment");
     }
 }
 
@@ -400,18 +418,19 @@ static Leaf read_obj(ParseInfo pi) {
         key  = 0;
         klen = 0;
         val  = 0;
-        if ('"' != *pi->s || 0 == (key = read_quoted_value(pi, &klen))) {
-            raise_error("unexpected character", pi->str, pi->s);
+        if ('"' != *pi->s || 0 == (key = read_quoted_value(pi))) {
+            fast_error(pi, "unexpected character");
         }
+        klen = pi->str_len;
         next_non_white(pi);
         if (':' == *pi->s) {
             pi->s++;
         } else {
-            raise_error("invalid format, expected :", pi->str, pi->s);
+            fast_error(pi, "invalid format, expected :");
         }
         if (0 == (val = read_next(pi))) {
             // printf("*** '%s'\n", pi->s);
-            raise_error("unexpected character", pi->str, pi->s);
+            fast_error(pi, "unexpected character");
         }
         end              = pi->s;
         val->key         = key;
@@ -427,7 +446,7 @@ static Leaf read_obj(ParseInfo pi) {
             pi->s++;
         } else {
             // printf("*** '%s'\n", pi->s);
-            raise_error("invalid format, expected , or } while in an object", pi->str, pi->s);
+            fast_error(pi, "invalid format, expected , or } while in an object");
         }
         *end = '\0';
     }
@@ -449,7 +468,7 @@ static Leaf read_array(ParseInfo pi) {
     while (1) {
         next_non_white(pi);
         if (0 == (e = read_next(pi))) {
-            raise_error("unexpected character", pi->str, pi->s);
+            fast_error(pi, "unexpected character");
         }
         cnt++;
         e->index       = cnt;
@@ -464,7 +483,7 @@ static Leaf read_array(ParseInfo pi) {
             *end = '\0';
             break;
         } else {
-            raise_error("invalid format, expected , or ] while in an array", pi->str, pi->s);
+            fast_error(pi, "invalid format, expected , or ] while in an array");
         }
         *end = '\0';
     }
@@ -474,7 +493,8 @@ static Leaf read_array(ParseInfo pi) {
 static Leaf read_str(ParseInfo pi) {
     Leaf leaf = leaf_new(pi->doc, T_STRING);
 
-    leaf->str = read_quoted_value(pi, &leaf->str_len);
+    leaf->str     = read_quoted_value(pi);
+    leaf->str_len = pi->str_len;
 
     return leaf;
 }
@@ -518,7 +538,7 @@ static Leaf read_num(ParseInfo pi) {
         }
     }
     if (!has_int || !has_frac || !has_exp || !is_value_end(*pi->s)) {
-        raise_error("invalid number", pi->str, pi->s);
+        fast_error(pi, "invalid number");
     }
     leaf      = leaf_new(pi->doc, type);
     leaf->str = start;
@@ -531,7 +551,7 @@ static Leaf read_true(ParseInfo pi) {
 
     pi->s++;
     if ('r' != *pi->s || 'u' != *(pi->s + 1) || 'e' != *(pi->s + 2)) {
-        raise_error("invalid format, expected 'true'", pi->str, pi->s);
+        fast_error(pi, "invalid format, expected 'true'");
     }
     pi->s += 3;
 
@@ -543,7 +563,7 @@ static Leaf read_false(ParseInfo pi) {
 
     pi->s++;
     if ('a' != *pi->s || 'l' != *(pi->s + 1) || 's' != *(pi->s + 2) || 'e' != *(pi->s + 3)) {
-        raise_error("invalid format, expected 'false'", pi->str, pi->s);
+        fast_error(pi, "invalid format, expected 'false'");
     }
     pi->s += 4;
 
@@ -555,7 +575,7 @@ static Leaf read_nil(ParseInfo pi) {
 
     pi->s++;
     if ('u' != *pi->s || 'l' != *(pi->s + 1) || 'l' != *(pi->s + 2)) {
-        raise_error("invalid format, expected 'nil'", pi->str, pi->s);
+        fast_error(pi, "invalid format, expected 'nil'");
     }
     pi->s += 3;
 
@@ -575,7 +595,7 @@ static uint32_t read_4hex(ParseInfo pi, const char *h) {
         } else if ('a' <= *h && *h <= 'f') {
             b += *h - 'a' + 10;
         } else {
-            raise_error("invalid hex character", pi->str, pi->s);
+            fast_error(pi, "invalid hex character");
         }
     }
     return b;
@@ -610,14 +630,14 @@ static char *unicode_to_chars(ParseInfo pi, char *t, uint32_t code) {
         *t++ = 0x80 | ((code >> 6) & 0x3F);
         *t++ = 0x80 | (0x3F & code);
     } else {
-        raise_error("invalid Unicode character", pi->str, pi->s);
+        fast_error(pi, "invalid Unicode character");
     }
     return t;
 }
 
 // Assume the value starts immediately and goes until the quote character is
 // reached again. Do not read the character after the terminating quote.
-static char *read_quoted_value(ParseInfo pi, size_t *lenp) {
+static char *read_quoted_value(ParseInfo pi) {
     char *value = 0;
     char *h     = pi->s;  // head
     char *t     = h;      // tail
@@ -629,9 +649,9 @@ static char *read_quoted_value(ParseInfo pi, size_t *lenp) {
         if ('\0' == *h) {
             pi->s = h;
             if (h < pi->end) {
-                raise_error("NULL byte in string", pi->str, pi->s);
+                fast_error(pi, "NULL byte in string");
             }
-            raise_error("quoted string not terminated", pi->str, pi->s);
+            fast_error(pi, "quoted string not terminated");
         } else if ('\\' == *h) {
             h++;
             switch (*h) {
@@ -656,20 +676,20 @@ static char *read_quoted_value(ParseInfo pi, size_t *lenp) {
                     h++;
                     if ('\\' != *h || 'u' != *(h + 1)) {
                         pi->s = h;
-                        raise_error("invalid escaped character", pi->str, pi->s);
+                        fast_error(pi, "invalid escaped character");
                     }
                     h += 2;
                     c2 = read_4hex(pi, h);
                     h += 3;
                     if (c2 < 0x0000DC00 || 0x0000DFFF < c2) {
                         pi->s = h - 5;
-                        raise_error("invalid escaped character", pi->str, pi->s);
+                        fast_error(pi, "invalid escaped character");
                     }
                     c2   = (c2 - 0x0000DC00) & 0x000003FF;
                     code = ((c1 << 10) | c2) + 0x00010000;
                 } else if (0x0000DC00 <= code && code <= 0x0000DFFF) {
                     pi->s = h;
-                    raise_error("invalid escaped character", pi->str, pi->s);
+                    fast_error(pi, "invalid escaped character");
                 }
                 t = unicode_to_chars(pi, t, code);
                 t--;
@@ -677,16 +697,16 @@ static char *read_quoted_value(ParseInfo pi, size_t *lenp) {
             }
             default:
                 pi->s = h;
-                raise_error("invalid escaped character", pi->str, pi->s);
+                fast_error(pi, "invalid escaped character");
                 break;
             }
         } else if (t != h) {
             *t = *h;
         }
     }
-    *lenp = (size_t)(t - value);
-    *t    = '\0';  // terminate value
-    pi->s = h + 1;
+    pi->str_len = (size_t)(t - value);
+    *t          = '\0';  // terminate value
+    pi->s       = h + 1;
 
     return value;
 }
@@ -723,9 +743,9 @@ static VALUE protect_open_proc(VALUE x) {
     next_non_white(pi);
     if (pi->s < pi->end) {
         if (NULL == pi->doc->data) {
-            raise_error("unexpected character", pi->str, pi->s);
+            fast_error(pi, "unexpected character");
         } else {
-            raise_error("unexpected characters after the JSON document", pi->str, pi->s);
+            fast_error(pi, "unexpected characters after the JSON document");
         }
     }
     // read_obj() and read_array() terminate each value where it ends. The top
@@ -871,8 +891,9 @@ static VALUE parse_json(VALUE clas, char *json, size_t len, bool given) {
     } else {
         pi.str = json;
     }
-    pi.s   = pi.str;
-    pi.end = json + len;
+    pi.s       = pi.str;
+    pi.end     = json + len;
+    pi.str_len = 0;
     doc_init(doc);
     pi.doc = doc;
     // the stack grows down, let no more than parse_stack_limit of it be used

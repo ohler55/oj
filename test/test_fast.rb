@@ -1164,4 +1164,24 @@ class DocTest < Minitest::Test
     end
   end
 
+  def test_deep_nesting_siblings
+    depth = 1000
+    arr_json = ('[' * depth) + '"x"' + (']' * depth)
+    hash_json = ('{"a":' * depth) + '"x"' + ('}' * depth)
+
+    [arr_json, hash_json].each do |json|
+      Oj::Doc.open(json) do |doc|
+        Fiber.new { GC.start }.resume
+        assert_equal(depth + 1, doc.size)
+        assert_equal(json, doc.dump)
+        values = []
+        doc.each_value { |v| values << v }
+        assert_equal(['x'], values)
+        fetched = doc.fetch
+        depth.times { fetched = fetched.is_a?(Array) ? fetched[0] : fetched['a'] }
+        assert_equal('x', fetched)
+      end
+    end
+  end
+
 end # DocTest
