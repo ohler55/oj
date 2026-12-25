@@ -1626,7 +1626,10 @@ static VALUE doc_move(VALUE self, VALUE str) {
         path++;
     }
     if (0 != (loc = move_step(doc, path, end, 1))) {
-        rb_raise(rb_eArgError, "Failed to locate element %d of the path %.*s.", loc, (int)(end - path), path);
+        VALUE rpath = rb_enc_str_new(path, end - path, rb_enc_get(str));
+
+        RB_GC_GUARD(str);
+        rb_raise(rb_eArgError, "Failed to locate element %d of the path %+" PRIsVALUE ".", loc, rpath);
     }
     return Qnil;
 }
