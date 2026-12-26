@@ -111,9 +111,10 @@ static void dump_to_json(VALUE obj, int depth, Out out) {
     TRACE(out->opts->trace, "to_json", obj, 0, TraceRubyIn);
     if (0 == rb_obj_method_arity(obj, oj_to_json_id)) {
         rs = rb_funcall(obj, oj_to_json_id, 0);
-    } else if (out->opts->dump_opts.json_state && 0 < out->opts->dump_opts.indent_size) {
-        // The depth is needed to indent what to_json returns. It is set in a copy
-        // since the State of the caller can be frozen or in use by another thread.
+    } else if (out->opts->dump_opts.json_state) {
+        // The depth is needed to indent what to_json returns and to check the
+        // nesting. It is set in a copy since the State of the caller can be frozen
+        // or in use by another thread.
         VALUE *args = ALLOCA_N(VALUE, out->argc);
 
         if (Qundef == out->to_json_state) {

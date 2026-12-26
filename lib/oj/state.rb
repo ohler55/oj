@@ -68,7 +68,7 @@ module JSON
           end
 
           def generate(obj)
-            JSON.generate(obj)
+            JSON.generate(obj, self)
           end
 
           def merge(opts)

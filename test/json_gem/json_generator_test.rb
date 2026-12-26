@@ -312,6 +312,82 @@ class JSONGeneratorTest < Test::Unit::TestCase
     JSON
   end
 
+  class SubState < JSON::State; end
+
+  def test_pretty_generate_state
+    obj = {'a' => [1, Wrapper.new([2])]}
+    opts = {:indent => '    ', :space => ' ', :object_nl => "\n", :array_nl => "\n"}
+    pretty = <<~JSON.chomp
+      {
+          "a": [
+              1,
+              {
+                  "value": [
+                      2
+                  ]
+              }
+          ]
+      }
+    JSON
+
+    # The options of a State are taken as they are, without the pretty defaults.
+    assert_equal('{"a":[1,{"value":[2]}]}', JSON.pretty_generate(obj, JSON::State.new))
+    states = [JSON::State.new(opts), SubState.new(opts)]
+    # The generators of some json gems set the depth in the State.
+    states << JSON::State.new(opts).freeze unless REAL_JSON_GEM
+    states.each do |state|
+      before = state.to_h
+      assert_equal(pretty, JSON.pretty_generate(obj, state))
+      assert_equal(pretty, JSON.generate(obj, state))
+      assert_equal(before, state.to_h)
+    end
+    assert_equal("[\n   1\n  ]", JSON.pretty_generate([1], JSON::State.new(:indent => ' ', :array_nl => "\n", :depth => 2)))
+    assert_equal('["\\u00e9"]', JSON.pretty_generate(["\u00e9"], JSON::State.new(:ascii_only => true)))
+    assert_equal('[NaN]', JSON.pretty_generate([JSON::NaN], JSON::State.new(:allow_nan => true)))
+    assert_raise(JSON::GeneratorError) { JSON.pretty_generate([JSON::NaN], JSON::State.new) }
+    assert_equal('[[1]]', JSON.pretty_generate([[1]], JSON::State.new(:max_nesting => 2)))
+    assert_raise(JSON::NestingError) { JSON.pretty_generate([[[1]]], JSON::State.new(:max_nesting => 2)) }
+  end
+
+  def test_pretty_generate_options_conversion
+    pretty = "[\n  1\n]"
+    assert_equal(pretty, JSON.pretty_generate([1], false))
+    assert_equal(pretty, JSON.pretty_generate([1], []))
+    [:to_hash, :to_h].each do |name|
+      opts = Object.new
+      hash = {:indent => '#'}.freeze
+      opts.define_singleton_method(name) { hash }
+      assert_equal("[\n#1\n]", JSON.pretty_generate([1], opts))
+    end
+    [3, 'x', :x, true, Object.new].each do |opts|
+      assert_raise(TypeError) { JSON.pretty_generate([1], opts) }
+    end
+  end
+
+  def test_state_generate
+    obj = {'a' => [1, Wrapper.new([2])]}
+    state = JSON::State.new(:indent => ' ', :object_nl => "\n", :array_nl => "\n")
+    state.freeze unless REAL_JSON_GEM
+    assert_equal(<<~JSON.chomp, state.generate(obj))
+      {
+       "a":[
+        1,
+        {
+         "value":[
+          2
+         ]
+        }
+       ]
+      }
+    JSON
+    assert_equal('{"a":[1,{"value":[2]}]}', JSON::State.new.generate(obj))
+    assert_equal('["\\u00e9"]', JSON::State.new(:ascii_only => true).generate(["\u00e9"]))
+    assert_equal('[NaN]', JSON::State.new(:allow_nan => true).generate([JSON::NaN]))
+    assert_raise(JSON::GeneratorError) { JSON::State.new.generate([JSON::NaN]) }
+    assert_equal('[[1]]', JSON::State.new(:max_nesting => 2).generate([[1]]))
+    assert_raise(JSON::NestingError) { JSON::State.new(:max_nesting => 2).generate([[[1]]]) }
+  end
+
   def test_buffer_initial_length
     s = JSON.state.new
     assert_equal 1024, s.buffer_initial_length
