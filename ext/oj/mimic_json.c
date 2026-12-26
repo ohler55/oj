@@ -87,7 +87,7 @@ void oj_parse_mimic_dump_options(VALUE ropts, Options copts) {
     size_t len;
     bool   no_limit = false;
 
-    copts->dump_opts.json_state = (Qundef != state_class && state_class == rb_obj_class(ropts));
+    copts->dump_opts.json_state = (Qundef != state_class && Qtrue == rb_obj_is_kind_of(ropts, state_class));
     if (T_HASH != rb_type(ropts)) {
         if (rb_respond_to(ropts, oj_to_hash_id)) {
             ropts = rb_funcall(ropts, oj_to_hash_id, 0);
@@ -98,6 +98,7 @@ void oj_parse_mimic_dump_options(VALUE ropts, Options copts) {
         } else {
             rb_raise(rb_eArgError, "options must be a hash.");
         }
+        Check_Type(ropts, T_HASH);
     }
     v = rb_hash_lookup(ropts, oj_max_nesting_sym);
     if (Qtrue == v) {
@@ -175,9 +176,9 @@ void oj_parse_mimic_dump_options(VALUE ropts, Options copts) {
         copts->dump_opts.use        = true;
     }
     // A to_json called while dumping is given a State with the depth reached so
-    // far and carries on from there. Only an indent needs it.
+    // far and carries on from there. In a Hash only an indent needs it.
     v = rb_hash_lookup(ropts, ID2SYM(rb_intern("depth")));
-    if (0 < copts->dump_opts.indent_size && T_FIXNUM == rb_type(v) && 0 < NUM2INT(v)) {
+    if ((copts->dump_opts.json_state || 0 < copts->dump_opts.indent_size) && T_FIXNUM == rb_type(v) && 0 < NUM2INT(v)) {
         copts->dump_opts.depth = NUM2INT(v);
         // The size of an indent is calculated as an int.
         if (INT_MAX / 32 < copts->dump_opts.depth) {
@@ -206,6 +207,45 @@ static int mimic_limit_arg(VALUE a) {
         return -1;
     }
     return NUM2INT(a);
+}
+
+// Returns the State for the to_json methods called by JSON.dump. The depth is
+// passed on from one to_json to the next, so a limit given by the caller has to
+// be in the State as well. Without one the default of the State is used.
+static VALUE dump_state(int argc, VALUE *argv, NanDump nan_dump) {
+    volatile VALUE h           = Qnil;
+    VALUE          max_nesting = Qundef;
+    int            i;
+
+    for (i = 1; i < argc && i < 3; i++) {
+        if (0 <= mimic_limit_arg(argv[i])) {
+            max_nesting = argv[i];
+        }
+    }
+    for (i = 1; i < argc; i++) {
+        if (T_HASH == rb_type(argv[i])) {
+            // true stands for a missing key, the default is used for both.
+            VALUE v = rb_hash_lookup2(argv[i], oj_max_nesting_sym, Qtrue);
+
+            if (T_FIXNUM == rb_type(v)) {
+                max_nesting = v;
+            } else if (Qnil == v || Qfalse == v) {
+                max_nesting = INT2FIX(0);
+            }
+        }
+    }
+    if (Qundef == max_nesting) {
+        if (WordNan == nan_dump) {
+            return rb_funcall(state_class, oj_new_id, 1, allow_nan_opts);
+        }
+        return rb_funcall(state_class, oj_new_id, 0);
+    }
+    h = rb_hash_new();
+    rb_hash_aset(h, oj_max_nesting_sym, max_nesting);
+    if (WordNan == nan_dump) {
+        rb_hash_aset(h, oj_allow_nan_sym, Qtrue);
+    }
+    return rb_funcall(state_class, oj_new_id, 1, h);
 }
 
 // JSON.dump, JSON() and JSON[] differ only in what they do with NaN and
@@ -255,12 +295,8 @@ static VALUE dump_with_nan(int argc, VALUE *argv, NanDump nan_dump) {
     // default ::JSON::State argument is passed in. Basically a hack to get
     // around the active support hack so two wrongs make a right this time.
     // A to_json that passes the state on should accept NaN and Infinity too.
-    if (WordNan == nan_dump) {
-        active_hack[0] = rb_funcall(state_class, oj_new_id, 1, allow_nan_opts);
-    } else {
-        active_hack[0] = rb_funcall(state_class, oj_new_id, 0);
-    }
-    rstr = oj_dump_obj_to_str(*argv, &copts, &out, 1, active_hack);
+    active_hack[0] = dump_state(argc, argv, nan_dump);
+    rstr           = oj_dump_obj_to_str(*argv, &copts, &out, 1, active_hack);
     if (2 <= argc && Qnil != argv[1] && rb_respond_to(argv[1], oj_write_id)) {
         VALUE io = argv[1];
         VALUE args[1];
@@ -466,10 +502,28 @@ oj_mimic_generate(int argc, VALUE *argv, VALUE self) {
     return mimic_generate_core(argc, argv, &copts);
 }
 
+// Returns a new Hash since the caller adds the missing options to it.
+static VALUE pretty_opts_hash(VALUE opts) {
+    volatile VALUE h = opts;
+
+    if (T_HASH != rb_type(opts)) {
+        if (rb_respond_to(opts, oj_to_hash_id)) {
+            h = rb_funcall(opts, oj_to_hash_id, 0);
+        } else if (rb_respond_to(opts, oj_to_h_id)) {
+            h = rb_funcall(opts, oj_to_h_id, 0);
+        } else {
+            rb_raise(rb_eTypeError, "can't convert %s into Hash", rb_obj_classname(opts));
+        }
+        Check_Type(h, T_HASH);
+    }
+    return rb_hash_dup(h);
+}
+
 /* Document-method: pretty_generate
  *	call-seq: pretty_generate(obj, opts=nil)
  *
- * Same as generate() but with different defaults for the spacing options.
+ * Same as generate() but with different defaults for the spacing options. The
+ * defaults are not used when opts is a JSON::State, which is taken as it is.
  * @see generate
  *
  * Return [_String_] the generated JSON.
@@ -487,10 +541,20 @@ oj_mimic_pretty_generate(int argc, VALUE *argv, VALUE self) {
     if (0 == argc) {
         rb_raise(rb_eArgError, "wrong number of arguments (0))");
     }
-    if (1 == argc || Qnil == argv[1]) {
+    if (Qundef == state_class) {
+        rb_warn("Oj::Rails.mimic_JSON was called implicitly. "
+                "Call it explicitly beforehand if you want to remove this warning.");
+        oj_define_mimic_json(0, NULL, Qnil);
+    }
+    if (1 < argc && Qtrue == rb_obj_is_kind_of(argv[1], state_class)) {
+        rargs[1] = argv[1];
+
+        return oj_mimic_generate(2, rargs, self);
+    }
+    if (1 == argc || !RTEST(argv[1])) {
         h = rb_hash_new();
     } else {
-        h = rb_hash_dup(argv[1]);
+        h = pretty_opts_hash(argv[1]);
     }
     if (!oj_hash_has_key(h, oj_indent_sym)) {
         rb_hash_aset(h, oj_indent_sym, rb_str_new2("  "));
@@ -506,11 +570,6 @@ oj_mimic_pretty_generate(int argc, VALUE *argv, VALUE self) {
     }
     if (!oj_hash_has_key(h, oj_array_nl_sym)) {
         rb_hash_aset(h, oj_array_nl_sym, rb_str_new2("\n"));
-    }
-    if (Qundef == state_class) {
-        rb_warn("Oj::Rails.mimic_JSON was called implicitly. "
-                "Call it explicitly beforehand if you want to remove this warning.");
-        oj_define_mimic_json(0, NULL, Qnil);
     }
     rargs[1] = rb_funcall(state_class, oj_new_id, 1, h);
 
