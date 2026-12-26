@@ -16,8 +16,8 @@ inline static void dump_chars(const char *s, size_t size, Out out) {
 
 static void dump_leaf_str(Leaf leaf, Out out) {
     switch (leaf->value_type) {
-    case STR_VAL: oj_dump_cstr(leaf->str, strlen(leaf->str), 0, 0, out); break;
-    case RUBY_VAL: oj_dump_cstr(StringValueCStr(leaf->value), RSTRING_LEN(leaf->value), 0, 0, out); break;
+    case STR_VAL: oj_dump_cstr(leaf->str, leaf->str_len, 0, 0, out); break;
+    case RUBY_VAL: oj_dump_cstr(RSTRING_PTR(leaf->value), RSTRING_LEN(leaf->value), 0, 0, out); break;
     case COL_VAL:
     default: rb_raise(rb_eTypeError, "Unexpected value type %02x.\n", leaf->value_type); break;
     }
@@ -95,7 +95,7 @@ static void dump_leaf_hash(Leaf leaf, int depth, Out out) {
         do {
             assure_size(out, size);
             fill_indent(out, d2);
-            oj_dump_cstr(e->key, strlen(e->key), 0, 0, out);
+            oj_dump_cstr(e->key, e->key_len, 0, 0, out);
             *out->cur++ = ':';
             dump_leaf(e, d2, out);
             if (e->next != first) {
@@ -155,7 +155,7 @@ static VALUE leaf_to_str_body(VALUE a) {
 
     oj_dump_leaf_to_json(arg->leaf, arg->copts, arg->out);
 
-    return rb_str_new2(arg->out->buf);
+    return rb_str_new(arg->out->buf, arg->out->cur - arg->out->buf);
 }
 
 VALUE oj_dump_leaf_to_str(Leaf leaf, Options copts) {
