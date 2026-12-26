@@ -209,6 +209,45 @@ static int mimic_limit_arg(VALUE a) {
     return NUM2INT(a);
 }
 
+// Returns the State for the to_json methods called by JSON.dump. The depth is
+// passed on from one to_json to the next, so a limit given by the caller has to
+// be in the State as well. Without one the default of the State is used.
+static VALUE dump_state(int argc, VALUE *argv, NanDump nan_dump) {
+    volatile VALUE h           = Qnil;
+    VALUE          max_nesting = Qundef;
+    int            i;
+
+    for (i = 1; i < argc && i < 3; i++) {
+        if (0 <= mimic_limit_arg(argv[i])) {
+            max_nesting = argv[i];
+        }
+    }
+    for (i = 1; i < argc; i++) {
+        if (T_HASH == rb_type(argv[i])) {
+            // true stands for a missing key, the default is used for both.
+            VALUE v = rb_hash_lookup2(argv[i], oj_max_nesting_sym, Qtrue);
+
+            if (T_FIXNUM == rb_type(v)) {
+                max_nesting = v;
+            } else if (Qnil == v || Qfalse == v) {
+                max_nesting = INT2FIX(0);
+            }
+        }
+    }
+    if (Qundef == max_nesting) {
+        if (WordNan == nan_dump) {
+            return rb_funcall(state_class, oj_new_id, 1, allow_nan_opts);
+        }
+        return rb_funcall(state_class, oj_new_id, 0);
+    }
+    h = rb_hash_new();
+    rb_hash_aset(h, oj_max_nesting_sym, max_nesting);
+    if (WordNan == nan_dump) {
+        rb_hash_aset(h, oj_allow_nan_sym, Qtrue);
+    }
+    return rb_funcall(state_class, oj_new_id, 1, h);
+}
+
 // JSON.dump, JSON() and JSON[] differ only in what they do with NaN and
 // Infinity.
 static VALUE dump_with_nan(int argc, VALUE *argv, NanDump nan_dump) {
@@ -256,12 +295,8 @@ static VALUE dump_with_nan(int argc, VALUE *argv, NanDump nan_dump) {
     // default ::JSON::State argument is passed in. Basically a hack to get
     // around the active support hack so two wrongs make a right this time.
     // A to_json that passes the state on should accept NaN and Infinity too.
-    if (WordNan == nan_dump) {
-        active_hack[0] = rb_funcall(state_class, oj_new_id, 1, allow_nan_opts);
-    } else {
-        active_hack[0] = rb_funcall(state_class, oj_new_id, 0);
-    }
-    rstr = oj_dump_obj_to_str(*argv, &copts, &out, 1, active_hack);
+    active_hack[0] = dump_state(argc, argv, nan_dump);
+    rstr           = oj_dump_obj_to_str(*argv, &copts, &out, 1, active_hack);
     if (2 <= argc && Qnil != argv[1] && rb_respond_to(argv[1], oj_write_id)) {
         VALUE io = argv[1];
         VALUE args[1];

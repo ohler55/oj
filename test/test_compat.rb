@@ -1698,6 +1698,45 @@ class CompatJuice < Minitest::Test
     end
   end
 
+  def test_mimic_dump_limit_nested_to_json
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    code = <<~'RUBY'
+      require 'oj'
+      Oj.mimic_JSON
+      class Tree
+        def initialize(n)
+          @n = n
+        end
+
+        def to_json(*a)
+          (@n.zero? ? [] : [Tree.new(@n - 1)]).to_json(*a)
+        end
+      end
+      def try
+        yield.class
+      rescue JSON::NestingError => e
+        e.class
+      end
+      tree = Tree.new(120)
+      [[150], [nil, 150], [{max_nesting: 150}], [nil, {max_nesting: 150}], [nil, 110, {max_nesting: 150}],
+       [0], [{max_nesting: 0}], [{max_nesting: nil}], [{max_nesting: false}], [150, {allow_nan: false}]].each do |args|
+        puts try { JSON.dump(tree, *args) }
+      end
+      [[], [110], [nil, 110], [{max_nesting: 110}], [nil, 150, {max_nesting: 110}], [{allow_nan: false}]].each do |args|
+        puts try { JSON.dump(tree, *args) }
+      end
+    RUBY
+    prefixes = ['']
+    # The json of TruffleRuby has a JSON::State that is not the State Oj uses.
+    prefixes << "require 'json'\n" unless RUBY_ENGINE == 'truffleruby'
+    prefixes.each do |prefix|
+      out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', prefix + code)
+      assert_predicate(status, :success?, err)
+      assert_equal((['String'] * 10) + (['JSON::NestingError'] * 6), out.split("\n"))
+    end
+  end
+
   # Only with the to_json of Oj. The one of older json gems leaves the depth in
   # the state after a NestingError.
   def test_mimic_state_after_nesting_error
