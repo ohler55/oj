@@ -25,6 +25,12 @@ class GCTest < Minitest::Test
     end
   end # Goo
 
+  class OddRawGC
+    def raw_json
+      %("#{'abcdefgh' * 5000}")
+    end
+  end
+
   def setup
     @default_options = Oj.default_options
     GC.stress = true
@@ -139,6 +145,37 @@ class GCTest < Minitest::Test
       expected = Oj.dump([value], mode: mode)
       GC.stress = true
       assert_equal(expected, Oj.dump([value], mode: mode), mode)
+    end
+  end
+
+  def test_dump_to_json_bigdecimal_as_json_odd_gc
+    to_json_obj = Object.new
+    to_json_obj.define_singleton_method(:to_json) { %("#{'abcdefgh' * 5000}") }
+
+    as_json_obj = Object.new
+    as_json_obj.define_singleton_method(:as_json) { self }
+    as_json_obj.define_singleton_method(:to_s) { 'abcdefgh' * 5000 }
+
+    num = BigDecimal("1.#{'2345678' * 5000}")
+
+    Oj.register_odd_raw(OddRawGC, OddRawGC, :new, :raw_json)
+    odd_obj = OddRawGC.new
+
+    cases = [
+      [to_json_obj, { mode: :compat }],
+      [to_json_obj, { mode: :custom, use_to_json: true }],
+      [as_json_obj, { mode: :custom, use_as_json: true }],
+      [num, { mode: :custom }],
+      [num, { mode: :object }],
+      [odd_obj, { mode: :custom }],
+      [odd_obj, { mode: :object }],
+    ]
+
+    cases.each do |value, opts|
+      GC.stress = false
+      expected = Oj.dump([value], opts)
+      GC.stress = true
+      assert_equal(expected, Oj.dump([value], opts), opts.inspect)
     end
   end
 

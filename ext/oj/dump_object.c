@@ -53,9 +53,9 @@ static void dump_data(VALUE obj, int depth, Out out, bool as_ok) {
         *out->cur   = '\0';
     } else {
         if (oj_bigdecimal_class == clas) {
-            volatile VALUE rstr = oj_safe_string_convert(obj);
-            const char    *str  = RSTRING_PTR(rstr);
-            size_t         len  = RSTRING_LEN(rstr);
+            VALUE       rstr = oj_safe_string_convert(obj);
+            const char *str  = RSTRING_PTR(rstr);
+            size_t      len  = RSTRING_LEN(rstr);
 
             if (No != out->opts->bigdec_as_num) {
                 oj_dump_raw(str, len, out);
@@ -68,6 +68,7 @@ static void dump_data(VALUE obj, int depth, Out out, bool as_ok) {
             } else {
                 oj_dump_cstr(str, len, 0, 0, out);
             }
+            RB_GC_GUARD(rstr);
         } else {
             dump_circular_obj(obj, clas, depth, out);
         }
@@ -78,9 +79,9 @@ static void dump_obj(VALUE obj, int depth, Out out, bool as_ok) {
     VALUE clas = rb_obj_class(obj);
 
     if (oj_bigdecimal_class == clas) {
-        volatile VALUE rstr = oj_safe_string_convert(obj);
-        const char    *str  = RSTRING_PTR(rstr);
-        size_t         len  = RSTRING_LEN(rstr);
+        VALUE       rstr = oj_safe_string_convert(obj);
+        const char *str  = RSTRING_PTR(rstr);
+        size_t      len  = RSTRING_LEN(rstr);
 
         if (0 == strcasecmp("Infinity", str)) {
             str = oj_nan_str(obj, out->opts->dump_opts.nan_dump, out->opts->mode, true, false, &len);
@@ -91,6 +92,7 @@ static void dump_obj(VALUE obj, int depth, Out out, bool as_ok) {
         } else {
             oj_dump_raw(str, len, out);
         }
+        RB_GC_GUARD(rstr);
     } else {
         dump_circular_obj(obj, clas, depth, out);
     }
@@ -466,7 +468,6 @@ static void dump_odd(VALUE obj, Odd odd, VALUE clas, int depth, Out out) {
         if (Qundef == v || T_STRING != rb_type(v)) {
             rb_raise(rb_eEncodingError, "Invalid type for raw JSON.");
         } else {
-            const char *s    = RSTRING_PTR(v);
             size_t      len  = RSTRING_LEN(v);
             const char *name = *odd->attr_names;
             size_t      nlen = strlen(name);
@@ -477,8 +478,9 @@ static void dump_odd(VALUE obj, Odd odd, VALUE clas, int depth, Out out) {
             *out->cur++ = '"';
             APPEND_CHARS(out->cur, name, nlen);
             APPEND_CHARS(out->cur, "\":", 2);
-            APPEND_CHARS(out->cur, s, len);
+            APPEND_CHARS(out->cur, RSTRING_PTR(v), len);
             *out->cur = '\0';
+            RB_GC_GUARD(v);
         }
     } else {
         size = d2 * out->indent + 1;
