@@ -1551,6 +1551,8 @@ void oj_out_init(Out out) {
     out->end            = out->buf + sizeof(out->stack_buffer) - BUFFER_EXTRA;
     out->allocated      = false;
     out->key_filter_off = false;
+    out->as_json_hops   = 0;
+    out->as_json_depth  = 0;
     out->circ_cache     = NULL;
     out->to_json_class  = Qundef;
     out->to_json_state  = Qundef;

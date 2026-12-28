@@ -73,6 +73,8 @@ void oj_str_writer_init(StrWriter sw, int buf_size) {
     sw->out.omit_nil   = oj_default_options.dump_opts.omit_nil;
     // oj_str_writer_init does not call oj_out_init, so clear this here too.
     sw->out.key_filter_off = false;
+    sw->out.as_json_hops   = 0;
+    sw->out.as_json_depth  = 0;
     sw->out.to_json_class  = Qundef;
 }
 
