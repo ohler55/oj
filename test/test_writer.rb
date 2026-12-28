@@ -403,6 +403,18 @@ class OjWriter < Minitest::Test
     assert_equal(%|{"a":null,"b":1}|, w.to_s)
   end
 
+  def test_writer_omit_nil_from_default
+    Oj.default_options = {:omit_nil => true}
+    w = Oj::StringWriter.new(:indent => 0)
+    w.push_value({'a' => nil, 'b' => 1})
+    assert_equal(%|{"b":1}|, w.to_s)
+
+    output = StringIO.open('', 'w+')
+    w = Oj::StreamWriter.new(output, :indent => 0)
+    w.push_value({'a' => nil, 'b' => 1})
+    assert_equal(%|{"b":1}|, output.string())
+  end
+
   # The :only, :except, :create_id, and :ignore options each allocate a buffer
   # in the writer that the writer must free when it is collected. The writers
   # are not kept alive here so that a leak checker sees the buffers as lost.
