@@ -25,6 +25,12 @@ class GCTest < Minitest::Test
     end
   end # Goo
 
+  class OddRawGC
+    def raw_json
+      %("#{'abcdefgh' * 5000}")
+    end
+  end
+
   def setup
     @default_options = Oj.default_options
     GC.stress = true
@@ -152,14 +158,8 @@ class GCTest < Minitest::Test
 
     num = BigDecimal("1.#{'2345678' * 5000}")
 
-    odd_class = Class.new do
-      def raw_json
-        %("#{'abcdefgh' * 5000}")
-      end
-    end
-    self.class.const_set(:OddRawGC, odd_class) unless self.class.const_defined?(:OddRawGC, false)
-    Oj.register_odd_raw(self.class::OddRawGC, self.class::OddRawGC, :new, :raw_json)
-    odd_obj = self.class::OddRawGC.new
+    Oj.register_odd_raw(OddRawGC, OddRawGC, :new, :raw_json)
+    odd_obj = OddRawGC.new
 
     cases = [
       [to_json_obj, { mode: :compat }],
