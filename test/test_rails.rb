@@ -711,6 +711,9 @@ class RailsJuice < Minitest::Test
     chains = Array.new(3) { OjChainProbe.new(600) }
     assert_equal('["end","end","end"]', Oj.dump(chains, mode: :rails))
 
+    inside = Array.new(2) { OjChainProbe.new(600) }
+    assert_equal('["end","end"]', Oj.dump(OjChainProbe.new(600, inside), mode: :rails))
+
     obj = 1
     400.times { obj = OjChainProbe.new(3, [obj]) }
     assert_equal("#{'[' * 400}1#{']' * 400}", Oj.dump(obj, mode: :rails))
