@@ -540,9 +540,22 @@ static void dump_as_string(VALUE obj, int depth, Out out, bool as_ok) {
 static void dump_as_json(VALUE obj, int depth, Out out, bool as_ok) {
     volatile VALUE ja;
     bool           selected;
-    int            saved_argc = out->argc;
-    VALUE         *saved_argv = out->argv;
+    int            saved_argc  = out->argc;
+    VALUE         *saved_argv  = out->argv;
+    int            saved_hops  = out->as_json_hops;
+    int            saved_depth = out->as_json_depth;
 
+    // The value as_json returns is dumped at the same depth, so the check in
+    // dump_rails_val() never sees a chain of as_json calls that does not end.
+    // Count the calls made in a row at one depth and hold them to the same
+    // limit. A container moves the depth on, which starts a new count.
+    if (depth != out->as_json_depth) {
+        out->as_json_depth = depth;
+        out->as_json_hops  = 0;
+    }
+    if (MAX_DEPTH < ++out->as_json_hops) {
+        rb_raise(rb_eNoMemError, "Too deeply nested.\n");
+    }
     TRACE(out->opts->trace, "as_json", obj, depth + 1, TraceRubyIn);
     // Some classes elect to not take an options argument so check the arity
     // of as_json.
@@ -594,8 +607,10 @@ static void dump_as_json(VALUE obj, int depth, Out out, bool as_ok) {
     // The options were consumed for this value only. Restore them so that the
     // next sibling in a container is handed them too, the way ActiveSupport's
     // Array#as_json and Hash#as_json pass them to every element.
-    out->argc = saved_argc;
-    out->argv = saved_argv;
+    out->argc          = saved_argc;
+    out->argv          = saved_argv;
+    out->as_json_hops  = saved_hops;
+    out->as_json_depth = saved_depth;
 }
 
 static void dump_regexp(VALUE obj, int depth, Out out, bool as_ok) {
@@ -1628,6 +1643,9 @@ static void dump_rails_val(VALUE obj, int depth, Out out, bool as_ok) {
 }
 
 void oj_dump_rails_val(VALUE obj, int depth, Out out) {
+    // A StringWriter keeps its out between values, and a dump that raised left
+    // its count behind.
+    out->as_json_hops      = 0;
     out->opts->str_rx.head = NULL;
     out->opts->str_rx.tail = NULL;
     if (escape_html) {

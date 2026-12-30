@@ -59,6 +59,21 @@ class OjOptionMutatingProbe
   end
 end
 
+# Follows itself with a new object for the given number of as_json calls, then
+# returns the value. nil in place of the number never ends.
+class OjChainProbe
+  def initialize(count, value = 'end')
+    @count = count
+    @value = value
+  end
+
+  def as_json
+    return self.class.new(nil) if @count.nil?
+
+    1 < @count ? self.class.new(@count - 1, @value) : @value
+  end
+end
+
 class OjDefaultExceptProbe
   def initialize(hidden)
     @hidden = hidden
@@ -667,6 +682,52 @@ class RailsJuice < Minitest::Test
 
     assert_predicate(status, :success?, err)
     assert_equal('{},{}', out)
+  end
+
+  # Each as_json here returns a new object, so nothing ends the chain. What it
+  # returns is dumped at the same depth, so the check on the depth never fired
+  # and the chain ran until the stack did, if ever.
+  def test_1052_endless_as_json_chain_raises
+    obj = OjChainProbe.new(nil)
+
+    [-> { Oj.dump(obj, mode: :rails) },
+     -> { Oj.dump({'a' => [1, obj]}, mode: :rails) },
+     -> { Oj::Rails.encode(obj) },
+     -> { Oj::Rails::Encoder.new.encode(obj) }].each do |dump|
+      e = assert_raises(NoMemoryError, &dump)
+      assert_match(/Too deeply nested/, e.message)
+    end
+    assert_equal('"end"', Oj.dump(OjChainProbe.new(1), mode: :rails))
+  end
+
+  def test_1052_as_json_chain_that_ends_is_followed
+    assert_equal('"end"', Oj.dump(OjChainProbe.new(1000), mode: :rails))
+    assert_raises(NoMemoryError) { Oj.dump(OjChainProbe.new(1001), mode: :rails) }
+  end
+
+  # The limit is on one chain. Neither the chains of siblings nor those around a
+  # container add up.
+  def test_1052_as_json_chains_do_not_add_up
+    chains = Array.new(3) { OjChainProbe.new(600) }
+    assert_equal('["end","end","end"]', Oj.dump(chains, mode: :rails))
+
+    inside = Array.new(2) { OjChainProbe.new(600) }
+    assert_equal('["end","end"]', Oj.dump(OjChainProbe.new(600, inside), mode: :rails))
+
+    obj = 1
+    400.times { obj = OjChainProbe.new(3, [obj]) }
+    assert_equal("#{'[' * 400}1#{']' * 400}", Oj.dump(obj, mode: :rails))
+  end
+
+  # A StringWriter keeps its state from one value to the next, so a value that
+  # raised must not leave its count behind.
+  def test_1052_string_writer_after_an_endless_as_json_chain
+    w = Oj::StringWriter.new(mode: :rails)
+    assert_raises(NoMemoryError) { w.push_value(OjChainProbe.new(nil)) }
+
+    w.reset
+    w.push_value(OjChainProbe.new(600))
+    assert_equal('"end"', w.to_s.strip)
   end
 
   def test_rails_default_mode_vs_compat_load

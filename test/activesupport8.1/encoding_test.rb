@@ -661,23 +661,10 @@ EXPECTED
   end
 
   def test_as_json_infinite_loop
-    # Rails expects an as_json that never returns the receiver to exhaust the
-    # stack and raise SystemStackError. Oj does follow the chain, but nothing
-    # ends it: dump_as_json recurses at the same depth, so the MAX_DEPTH guard
-    # in dump_rails_val can never fire. What happens instead is whatever the
-    # platform does when it runs out of room, and that differs everywhere:
-    #
-    #   linux    SystemStackError after ~150,000 as_json calls - passes
-    #   macos    never finishes; the CI job sat 58 minutes with no output
-    #   windows  SIGSEGV, taking the test process down with it
-    #
-    # Only Linux does what the test asks, and only by accident of how much
-    # stack it happens to have, so this is skipped everywhere rather than per
-    # platform. Reported as #1052 - remove the skip once the as_json hop counts
-    # toward the depth guard and an endless chain raises on every platform.
-    skip 'Oj never terminates an as_json chain that does not return the receiver'
-
-    assert_raise SystemStackError do
+    # Rails lets an as_json that never returns the receiver exhaust the stack and
+    # expects SystemStackError. Oj holds the chain to the limit it has on nesting
+    # and raises NoMemoryError ("Too deeply nested."), the same on every platform.
+    assert_raise NoMemoryError do
       AsJSONLoop.new(Float::INFINITY).to_json
     end
   end
@@ -687,8 +674,8 @@ EXPECTED
     # ends by returning self never terminates and the stack runs out. Oj does
     # follow the chain, but stops as soon as as_json returns the receiver: that
     # value is dumped with as_ok false, so nothing is raised here. The infinite
-    # case below is the one Oj does blow the stack on, because every step there
-    # returns a fresh dup and the receiver never comes back.
+    # case above is the one Oj raises for, because every step there returns a
+    # fresh dup and the receiver never comes back.
     skip 'Oj stops the as_json chain when as_json returns the receiver itself'
 
     assert_raise SystemStackError do
