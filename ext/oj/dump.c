@@ -1849,13 +1849,14 @@ size_t oj_dump_float_printf(char *buf, size_t blen, VALUE obj, double d, const c
     return cnt;
 }
 
-// Uses 16 significant digits when they read back as the same double and
-// Float#to_s, which gives the 17 that some need, when they do not.
+// Uses 16 significant digits when they read back as the same double and 17
+// when they do not. rb_sprintf() writes a '.' in every locale and, unlike
+// Float#to_s on TruffleRuby, does not drop digits.
 size_t oj_dump_float_round_trip(char *buf, size_t blen, VALUE obj, double d) {
     size_t cnt = oj_dump_float_printf(buf, blen, obj, d, "%0.16g");
 
     if (d != strtod(buf, NULL)) {
-        volatile VALUE rstr = oj_safe_string_convert(obj);
+        volatile VALUE rstr = rb_sprintf("%.17g", d);
 
         cnt = RSTRING_LEN(rstr);
         if (blen <= cnt) {

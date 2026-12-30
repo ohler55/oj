@@ -140,9 +140,10 @@ gem 'oj', '3.7.12'
 ### Notes:
 
 1. Optimized Floats use 16 significant digits when that is enough to read the
-   same Float back and Ruby's own conversion when it is not. The text of very
-   small and very large numbers can differ from Ruby, `1e-05` instead of
-   `1.0e-05`, but reads back as the same Float.
+   same Float back and 17 when it is not. The text of some Floats can differ
+   from Ruby, `1e-05` instead of `1.0e-05`, but reads back as the same Float.
+   By default `Oj.load` can return a BigDecimal for a number with 17 digits.
+   Use `Oj.load(json, bigdecimal_load: :float)` to read it as a Float.
 
 2. Optimized Hashes do not collapse keys that become the same in the output. As
    an example, a non-String object that has a `to_s()` method will become the

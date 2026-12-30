@@ -734,7 +734,7 @@ class RailsJuice < Minitest::Test
   # Infinity and the sum as 0.3.
   def test_optimized_float_round_trips
     floats = [0.1 + 0.2, 100.0 / 3, 1494506397.4445422, -1.1234567891234568e-05,
-              Float::MAX, -Float::MAX, Float::MIN, 0.0.next_float]
+              0.00012345678901234567, Float::MAX, -Float::MAX, Float::MIN, 0.0.next_float]
 
     Oj::Rails.optimize(Float)
     [:rails, :compat].each do |mode|
