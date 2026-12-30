@@ -730,6 +730,31 @@ class RailsJuice < Minitest::Test
     assert_equal('"end"', w.to_s.strip)
   end
 
+  # 16 significant digits are not enough for these. Float::MAX read back as
+  # Infinity and the sum as 0.3.
+  def test_optimized_float_round_trips
+    floats = [0.1 + 0.2, 100.0 / 3, 1494506397.4445422, -1.1234567891234568e-05,
+              Float::MAX, -Float::MAX, Float::MIN, 0.0.next_float]
+
+    Oj::Rails.optimize(Float)
+    [:rails, :compat].each do |mode|
+      assert_equal('0.30000000000000004', Oj.dump(0.1 + 0.2, mode: mode))
+      floats.each { |f| assert_equal(f, Oj.dump(f, mode: mode).to_f) }
+    end
+  ensure
+    Oj::Rails.deoptimize(Float)
+  end
+
+  def test_optimized_float_that_fits_in_16_digits
+    Oj::Rails.optimize(Float)
+    [:rails, :compat].each do |mode|
+      assert_equal('[1.1,-0.25,1e-05,123.4567890123456,1.0,0.0]',
+                   Oj.dump([1.1, -0.25, 0.00001, 123.4567890123456, 1.0, 0.0], mode: mode))
+    end
+  ensure
+    Oj::Rails.deoptimize(Float)
+  end
+
   def test_rails_default_mode_vs_compat_load
     orig = Oj.default_options
     Oj.default_options = { mode: :rails }

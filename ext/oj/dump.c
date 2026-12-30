@@ -1849,6 +1849,24 @@ size_t oj_dump_float_printf(char *buf, size_t blen, VALUE obj, double d, const c
     return cnt;
 }
 
+// Uses 16 significant digits when they read back as the same double and
+// Float#to_s, which gives the 17 that some need, when they do not.
+size_t oj_dump_float_round_trip(char *buf, size_t blen, VALUE obj, double d) {
+    size_t cnt = oj_dump_float_printf(buf, blen, obj, d, "%0.16g");
+
+    if (d != strtod(buf, NULL)) {
+        volatile VALUE rstr = oj_safe_string_convert(obj);
+
+        cnt = RSTRING_LEN(rstr);
+        if (blen <= cnt) {
+            cnt = blen - 1;
+        }
+        memcpy(buf, RSTRING_PTR(rstr), cnt);
+        buf[cnt] = '\0';
+    }
+    return cnt;
+}
+
 // The only and except lists are the keys joined with a ':' and wrapped in one
 // at each end, so a key is in a list when ":key:" is in it. Matching in place
 // finds what searching the list for a copy of the key with the colons on it
