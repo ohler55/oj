@@ -59,6 +59,7 @@ extern VALUE oj_add_to_json(int argc, VALUE *argv, VALUE self);
 extern VALUE oj_remove_to_json(int argc, VALUE *argv, VALUE self);
 
 extern size_t oj_dump_float_printf(char *buf, size_t blen, VALUE obj, double d, const char *format);
+extern size_t oj_dump_float_round_trip(char *buf, size_t blen, VALUE obj, double d);
 
 extern time_t oj_sec_from_time_hard_way(VALUE obj);
 
