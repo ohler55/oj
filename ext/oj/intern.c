@@ -159,12 +159,18 @@ ID oj_attr_intern(const char *key, size_t len) {
 // document. rb_check_id() is given the Symbol so that one made by to_sym, which
 // has no ID yet, can still be collected.
 ID oj_const_id(const char *name) {
+#ifdef TRUFFLERUBY
+    // TruffleRuby does not find the name of a constant with the check
+    // functions, so the ID is made as before.
+    return rb_intern3(name, (long)strlen(name), oj_utf8_encoding);
+#else
     volatile VALUE sym = rb_check_symbol_cstr(name, (long)strlen(name), oj_utf8_encoding);
 
     if (Qnil == sym) {
         return 0;
     }
     return rb_check_id(&sym);
+#endif
 }
 
 static VALUE resolve_classname(VALUE mod, const char *classname, int auto_define) {

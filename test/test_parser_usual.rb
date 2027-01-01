@@ -672,6 +672,8 @@ class UsualTest < Minitest::Test
   # looked up. Such a Symbol is never freed, so every class name in a document
   # that was not defined took up memory for good.
   def test_missing_class_makes_no_symbols
+    skip 'TruffleRuby makes a Symbol to look up a class name' if 'truffleruby' == RUBY_ENGINE
+
     [false, true].each do |class_cache|
       p = Oj::Parser.new(:usual, create_id: '^')
       p.class_cache = class_cache

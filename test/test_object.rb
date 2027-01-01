@@ -1092,6 +1092,8 @@ class ObjectJuice < Minitest::Test
   # looked up. Such a Symbol is never freed, so every class name in a document
   # that was not defined took up memory for good.
   def test_undefined_class_makes_no_symbols
+    skip 'TruffleRuby makes a Symbol to look up a class name' if 'truffleruby' == RUBY_ENGINE
+
     [false, true].each do |cache|
       opts = {:mode => :object, :class_cache => cache}
       before = Symbol.all_symbols.size
