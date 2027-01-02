@@ -306,6 +306,33 @@ class RailsJuice < Minitest::Test
     assert_equal('[[{"n":1,"opts":"only"}],[{"n":2,"opts":"only"}]]', json)
   end
 
+  # The as_json of an element can change the array that is being dumped. The
+  # dump has to follow the array as it is now and still write valid JSON.
+  def test_array_changed_during_dump
+    a      = nil
+    change = nil
+    obj    = Object.new
+    obj.define_singleton_method(:as_json) do |*|
+      change.call
+      1
+    end
+    [2, 2000].each do |n|
+      tail = Array.new(n) { |i| "s#{i}" }
+      [
+        [-> { a.clear }, [1]],
+        [-> { a.pop(n - 1) }, [1, 's0']],
+        [-> { a.push(true) if a.size == n + 1 }, [1, *tail, true]],
+      ].each do |c, expect|
+        [0, 2].each do |indent|
+          a      = [obj, *tail]
+          change = c
+          json   = Oj.dump(a, mode: :rails, indent: indent)
+          assert_equal(expect, Oj.load(json, mode: :strict), "#{n} elements, indent #{indent}")
+        end
+      end
+    end
+  end
+
   # The options are restored for siblings but must still be kept away from the
   # value as_json returned - it already applied the Rails selection, so handing
   # the options to an as_json inside that value would apply them twice. This pins

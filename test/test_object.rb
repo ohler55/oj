@@ -507,6 +507,35 @@ class ObjectJuice < Minitest::Test
     dump_and_load([1, [2, [3, [4, [5, [6, [7, [8, [9, [10, [11, [12, [13, [14, [15, [16, [17, [18, [19, [20]]]]]]]]]]]]]]]]]]]], false)
   end
 
+  # The message of an Exception element can change the array that is being
+  # dumped. The dump has to follow the array as it is now and still write valid
+  # JSON.
+  def test_array_changed_during_dump
+    a      = nil
+    change = nil
+    obj    = StandardError.new
+    obj.define_singleton_method(:message) do
+      change.call
+      'x'
+    end
+    one = { '^o' => 'StandardError', '~mesg' => 'x', '~bt' => nil }
+    [2, 2000].each do |n|
+      tail = Array.new(n) { |i| "s#{i}" }
+      [
+        [-> { a.clear }, [one]],
+        [-> { a.pop(n - 1) }, [one, 's0']],
+        [-> { a.push(true) if a.size == n + 1 }, [one, *tail, true]],
+      ].each do |c, expect|
+        [0, 2].each do |indent|
+          a      = [obj, *tail]
+          change = c
+          json   = Oj.dump(a, mode: :object, indent: indent)
+          assert_equal(expect, Oj.load(json, mode: :strict), "#{n} elements, indent #{indent}")
+        end
+      end
+    end
+  end
+
   # Hash
   def test_hash
     dump_and_load({}, false)

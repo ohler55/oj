@@ -132,8 +132,12 @@ static void dump_array(VALUE a, int depth, Out out, bool as_ok) {
             size = d2 * out->indent + 2;
         }
         assure_size(out, size * cnt);
-        cnt--;
-        for (i = 0; i <= cnt; i++) {
+        // Dumping an element can call Ruby code that changes the array so the
+        // length is checked again on each pass.
+        for (i = 0; i < (size_t)RARRAY_LEN(a); i++) {
+            if (0 < i) {
+                *out->cur++ = ',';
+            }
             if (out->opts->dump_opts.use) {
                 assure_size(out, size);
                 if (0 < out->opts->dump_opts.array_size) {
@@ -152,9 +156,6 @@ static void dump_array(VALUE a, int depth, Out out, bool as_ok) {
                 oj_dump_null_val(RARRAY_AREF(a, i), d2, out);
             } else {
                 oj_dump_strict_val(RARRAY_AREF(a, i), d2, out);
-            }
-            if (i < cnt) {
-                *out->cur++ = ',';
             }
         }
         size = indent_len(out, depth, out->opts->dump_opts.array_size) + 1;

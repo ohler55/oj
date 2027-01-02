@@ -127,13 +127,14 @@ static void dump_array(VALUE a, int depth, Out out, bool as_ok) {
     } else {
         size = d2 * out->indent + 2;
         assure_size(out, size * cnt);
-        cnt--;
-        for (i = 0; i <= cnt; i++) {
-            fill_indent(out, d2);
-            oj_dump_wab_val(RARRAY_AREF(a, i), d2, out);
-            if (i < cnt) {
+        // Dumping an element can call Ruby code that changes the array so the
+        // length is checked again on each pass.
+        for (i = 0; i < (size_t)RARRAY_LEN(a); i++) {
+            if (0 < i) {
                 *out->cur++ = ',';
             }
+            fill_indent(out, d2);
+            oj_dump_wab_val(RARRAY_AREF(a, i), d2, out);
         }
         size = depth * out->indent + 1;
         assure_size(out, size);
