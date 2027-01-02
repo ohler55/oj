@@ -153,17 +153,42 @@ ID oj_attr_intern(const char *key, size_t len) {
     return cache_intern(c, key, len);
 }
 
+// Returns the ID of a name if Ruby already has one and 0 if not. Every constant
+// has an ID so a name without one is not a class. rb_intern() must not be used
+// for this as it makes an ID, which is never freed, for each unknown name in a
+// document.
+ID oj_const_id(const char *name) {
+    long len = (long)strlen(name);
+    int  cr  = ENC_CODERANGE_UNKNOWN;
+
+    // The lookups below raise an EncodingError if the name is not valid UTF-8.
+    rb_str_coderange_scan_restartable(name, name + len, oj_utf8_encoding, &cr);
+    if (ENC_CODERANGE_7BIT != cr && ENC_CODERANGE_VALID != cr) {
+        return 0;
+    }
+#ifdef TRUFFLERUBY
+    // TruffleRuby does not find the name of a constant with the check
+    // functions, so the ID is made as before.
+    return rb_intern3(name, len, oj_utf8_encoding);
+#else
+    return rb_check_id_cstr(name, len, oj_utf8_encoding);
+#endif
+}
+
 static VALUE resolve_classname(VALUE mod, const char *classname, int auto_define) {
     VALUE clas;
-    ID    ci = rb_intern(classname);
+    ID    ci = oj_const_id(classname);
 
-    if (rb_const_defined_at(mod, ci)) {
+    if (0 != ci && rb_const_defined_at(mod, ci)) {
         clas = rb_const_get_at(mod, ci);
         if (!RB_TYPE_P(clas, T_CLASS) && !RB_TYPE_P(clas, T_MODULE)) {
             clas = Qundef;
         }
     } else if (auto_define) {
-        clas = rb_define_class_under(mod, classname, oj_bag_class);
+        // The ID is made as UTF-8, as the lookup above is, so that a class
+        // with a name outside of ASCII is found again.
+        ci   = rb_intern3(classname, (long)strlen(classname), oj_utf8_encoding);
+        clas = rb_define_class_id_under(mod, ci, oj_bag_class);
     } else {
         clas = Qundef;
     }

@@ -1117,6 +1117,70 @@ class ObjectJuice < Minitest::Test
     ObjectJuice.send(:remove_const, :DefinedLater) if ObjectJuice.const_defined?(:DefinedLater, false)
   end
 
+  # A Symbol used to be made from each name in a class path before the name was
+  # looked up. Such a Symbol is never freed, so every class name in a document
+  # that was not defined took up memory for good.
+  def test_undefined_class_makes_no_symbols
+    skip 'TruffleRuby makes a Symbol to look up a class name' if 'truffleruby' == RUBY_ENGINE
+
+    [false, true].each do |cache|
+      opts = {:mode => :object, :class_cache => cache}
+      before = Symbol.all_symbols.size
+      1000.times do |i|
+        name = "NoSuch#{cache ? 'Cached' : 'Class'}#{i}"
+        [
+          %({"^o":"#{name}","x":1}),
+          %({"^o":"ObjectJuice::#{name}","x":1}),
+          %({"^o":"#{name}::Jam","x":1}),
+          %({"x":{"^c":"#{name}C"}}),
+          %({"^u":["#{name}U",1,2]}),
+        ].each do |json|
+          Oj.load(json, opts)
+        rescue ArgumentError
+          # raised for most of them as the class is not defined
+        end
+      end
+      assert_operator(Symbol.all_symbols.size - before, :<, 100)
+      assert_instance_of(Jam, Oj.load('{"^o":"ObjectJuice::Jam","x":1,"y":2}', opts))
+      assert_instance_of(One::Two::Three::Deep, Oj.load('{"^o":"ObjectJuice::One::Two::Three::Deep"}', opts))
+      assert_equal(One::Two::Three::Deep, Oj.load('{"x":{"^c":"ObjectJuice::One::Two::Three::Deep"}}', opts)['x'])
+      assert_equal(Stuck.new(1, 2), Oj.load('{"^u":["ObjectJuice::Stuck",1,2]}', opts))
+    end
+  end
+
+  # The names are built at run time so that no Symbol exists for them until the
+  # class is defined.
+  def test_undefined_class_defined_later
+    [false, true].each do |cache|
+      opts = {:mode => :object, :class_cache => cache}
+      name = %w[Defined After A Miss].join + (cache ? 'Cached' : '')
+      json = %({"^o":"ObjectJuice::#{name}","x":1})
+      assert_raises(ArgumentError) { Oj.load(json, opts) }
+      ObjectJuice.const_set(name, Class.new)
+      assert_equal("ObjectJuice::#{name}", Oj.load(json, opts).class.name)
+
+      name = "ObjectJuice::Auto#{name}::Leaf#{name}"
+      opts[:auto_define] = true
+      assert_equal(name, Oj.load(%({"^o":"#{name}","x":1}), opts).class.name)
+    end
+  end
+
+  # The lookup is made with the name as UTF-8. It used to be made as US-ASCII,
+  # which raised an EncodingError for any name that was not all ASCII.
+  def test_non_ascii_class_name
+    ObjectJuice.const_set('Ünï', Class.new) unless ObjectJuice.const_defined?('Ünï', false)
+    [false, true].each do |cache|
+      opts = {:mode => :object, :class_cache => cache}
+      assert_equal('ObjectJuice::Ünï', Oj.load('{"^o":"ObjectJuice::Ünï"}', opts).class.name)
+      assert_raises(ArgumentError) { Oj.load('{"^o":"ObjectJuice::Ünknown"}', opts) }
+
+      name = "ObjectJuice::Äuto#{cache ? 'Cached' : ''}"
+      json = %({"^o":"#{name}"})
+      assert_equal(name, Oj.load(json, opts.merge(:auto_define => true)).class.name)
+      assert_equal(name, Oj.load(json, opts).class.name)
+    end
+  end
+
   # An exception raised while a class name was being resolved left the class
   # cache mutex locked, so the next class lookup waited on it indefinitely.
   # Here the raise comes from an autoload. The check runs in a child process
