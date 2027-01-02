@@ -2088,6 +2088,12 @@ class ObjectJuice < Minitest::Test
     assert_equal(Rational(3, 1), Oj.load(%({"^O":"Rational","numerator":3,"denominator":1}), :mode => :object))
   end
 
+  def test_debug_odd_label_not_a_string
+    assert_raises(TypeError) { Oj.debug_odd(1) }
+    assert_raises(TypeError) { Oj.debug_odd(nil) }
+    assert_raises(TypeError) { Oj.debug_odd(:label) }
+  end
+
   def test_odd_attribute_name_after_compaction
     dotted = "itself.#{'c' * 298}"
     Oj.register_odd(OddCompact, OddCompact, :new, :compacted, dotted.to_sym)

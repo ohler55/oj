@@ -660,10 +660,45 @@ static void dump_activerecord(VALUE obj, int depth, Out out, bool as_ok) {
 static ROpt create_opt(ROptTable rot, VALUE clas) {
     ROpt        ro;
     NamedFunc   nf;
-    VALUE       name      = oj_class_name(rb_class_real(clas));
-    const char *classname = RSTRING_PTR(name);
-    int         olen      = rot->len;
+    VALUE       name;
+    const char *classname;
+    int         olen;
+    DumpFunc    dump = dump_obj_attrs;
 
+    // Everything that can raise is done before the table is changed so that a
+    // failed call does not leave an entry behind.
+    if (!RB_TYPE_P(clas, T_CLASS) && !RB_TYPE_P(clas, T_MODULE)) {
+        rb_raise(rb_eTypeError, "wrong argument type %" PRIsVALUE " (expected Class)", rb_obj_class(clas));
+    }
+    name      = oj_class_name(rb_class_real(clas));
+    classname = RSTRING_PTR(name);
+    for (nf = dump_map; NULL != nf->name; nf++) {
+        if (0 == strcmp(nf->name, classname)) {
+            dump = nf->func;
+            break;
+        }
+    }
+    RB_GC_GUARD(name);
+    if (dump == dump_obj_attrs) {
+        if (Qundef == activerecord_base) {
+            // If not defined let an exception be raised.
+            VALUE ar = rb_const_get_at(rb_cObject, rb_intern("ActiveRecord"));
+
+            if (Qundef != ar) {
+                activerecord_base = rb_const_get_at(ar, rb_intern("Base"));
+            }
+        }
+        if (Qundef != activerecord_base && Qtrue == rb_class_inherited_p(clas, activerecord_base)) {
+            dump = dump_activerecord;
+        } else if (Qtrue == rb_class_inherited_p(clas, rb_cStruct)) {  // check before enumerable
+            dump = dump_struct;
+        } else if (Qtrue == rb_class_inherited_p(clas, rb_mEnumerable)) {
+            dump = dump_enumerable;
+        } else if (Qtrue == rb_class_inherited_p(clas, rb_eException)) {
+            dump = dump_to_s;
+        }
+    }
+    olen = rot->len;
     rot->len++;
     if (NULL == rot->table) {
         rot->alen  = 256;
@@ -690,38 +725,12 @@ static ROpt create_opt(ROptTable rot, VALUE clas) {
     }
     ro->clas = clas;
     ro->on   = true;
-    ro->dump = dump_obj_attrs;
+    ro->dump = dump;
     if (&ropts == rot) {
         // Nothing marks the global table, so a class that lives only in it has
         // to be a root. Encoders used to hold a copy of the table and mark it,
         // which covered this by accident for as long as one was alive.
         rb_gc_register_mark_object(clas);
-    }
-    for (nf = dump_map; NULL != nf->name; nf++) {
-        if (0 == strcmp(nf->name, classname)) {
-            ro->dump = nf->func;
-            break;
-        }
-    }
-    RB_GC_GUARD(name);
-    if (ro->dump == dump_obj_attrs) {
-        if (Qundef == activerecord_base) {
-            // If not defined let an exception be raised.
-            VALUE ar = rb_const_get_at(rb_cObject, rb_intern("ActiveRecord"));
-
-            if (Qundef != ar) {
-                activerecord_base = rb_const_get_at(ar, rb_intern("Base"));
-            }
-        }
-        if (Qundef != activerecord_base && Qtrue == rb_class_inherited_p(clas, activerecord_base)) {
-            ro->dump = dump_activerecord;
-        } else if (Qtrue == rb_class_inherited_p(clas, rb_cStruct)) {  // check before enumerable
-            ro->dump = dump_struct;
-        } else if (Qtrue == rb_class_inherited_p(clas, rb_mEnumerable)) {
-            ro->dump = dump_enumerable;
-        } else if (Qtrue == rb_class_inherited_p(clas, rb_eException)) {
-            ro->dump = dump_to_s;
-        }
     }
     return ro;
 }

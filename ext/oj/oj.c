@@ -2291,7 +2291,7 @@ static VALUE protect_require(VALUE x) {
 extern void print_all_odds(const char *label);
 
 static VALUE debug_odd(VALUE self, VALUE label) {
-    print_all_odds(RSTRING_PTR(label));
+    print_all_odds(StringValueCStr(label));
     return Qnil;
 }
 

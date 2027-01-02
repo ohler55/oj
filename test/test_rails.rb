@@ -363,6 +363,50 @@ class RailsJuice < Minitest::Test
   # The ensure blocks put the global table back because Oj::Rails.optimize is
   # process wide and tests.rb runs every file in one process.
 
+  def test_optimize_argument_not_a_class
+    [42, nil, :sym, 'Range', 1.5, Object.new].each do |arg|
+      assert_raises(TypeError, arg.inspect) { Oj::Rails.optimize(arg) }
+      assert_raises(TypeError, arg.inspect) { Oj::Rails.deoptimize(arg) }
+      assert_raises(TypeError, arg.inspect) { Oj::Rails::Encoder.new.optimize(arg) }
+      assert_raises(TypeError, arg.inspect) { Oj::Rails::Encoder.new.deoptimize(arg) }
+      refute(Oj::Rails.optimized?(arg), arg.inspect)
+    end
+    error = assert_raises(TypeError) { Oj::Rails.optimize(42) }
+
+    assert_equal('wrong argument type Integer (expected Class)', error.message)
+  end
+
+  # ActiveRecord is not loaded in the new process, so optimize raises for a
+  # class Oj has no dump function of its own for. The class used to stay in the
+  # table anyway and encode skipped its as_json from then on.
+  def test_failed_optimize_leaves_no_entry
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY)
+      require 'oj'
+      class Probe
+        def initialize
+          @secret = 1
+        end
+
+        def as_json(*)
+          {'public' => true}
+        end
+      end
+      [:optimize, :deoptimize].each do |m|
+        begin
+          Oj::Rails.send(m, Probe)
+        rescue NameError
+          print 'NameError '
+        end
+        puts [Oj::Rails.optimized?(Probe), Oj::Rails.encode(Probe.new)].join(' ')
+      end
+    RUBY
+
+    assert_predicate(status, :success?, err)
+    assert_equal(%(NameError false {"public":true}\n) * 2, out)
+  end
+
   def test_encoder_optimize_stays_private_to_the_encoder
     e = Oj::Rails::Encoder.new
     e.optimize(Range)
