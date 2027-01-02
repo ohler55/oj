@@ -464,6 +464,7 @@ static void dump_activerecord_result(VALUE obj, int depth, Out out, bool as_ok) 
     int            saved_argc = out->argc;
     VALUE         *saved_argv = out->argv;
     long           i;
+    long           rcnt;
     size_t         size;
     int            d2 = depth + 1;
 
@@ -475,12 +476,14 @@ static void dump_activerecord_result(VALUE obj, int depth, Out out, bool as_ok) 
     cols      = columns_array(rb_ivar_get(obj, columns_id), &ccnt);
     rows      = rb_ivar_get(obj, rows_id);
     Check_Type(rows, T_ARRAY);
+    rcnt = RARRAY_LEN(rows);
     assure_size(out, 2);
     *out->cur++ = '[';
     size        = indent_len(out, d2, out->opts->dump_opts.array_size) + 1;
     assure_size(out, 2);
-    // Dumping a row can change rows so the length is checked on each pass.
-    for (i = 0; i < RARRAY_LEN(rows); i++) {
+    // Dumping a row can change rows. Rows appended during the dump are left
+    // out, and the length is checked on each pass in case rows were removed.
+    for (i = 0; i < rcnt && i < RARRAY_LEN(rows); i++) {
         assure_size(out, size);
         if (0 < i) {
             *out->cur++ = ',';

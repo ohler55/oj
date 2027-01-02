@@ -759,6 +759,39 @@ class RailsJuice < Minitest::Test
     assert_equal('[{"c0":"cleared",' + Array.new(1999) { |i| %|"c#{i + 1}":null| }.join(',') + '}]', lines[1])
   end
 
+  def test_activerecord_result_rows_appended_by_as_json
+    out, err, status = run_with_activerecord_result(<<~RUBY)
+      class Appender
+        def initialize(rows)
+          @rows = rows
+        end
+
+        def as_json(*)
+          @rows << [3, 3]
+          'added'
+        end
+      end
+      rows = [[1, 1], [2, 2]]
+      rows[0][1] = Appender.new(rows)
+      print Oj::Rails.encode(ActiveRecord::Result.new(%w[a b], rows))
+    RUBY
+
+    assert_predicate(status, :success?, err)
+    assert_equal('[{"a":1,"b":"added"},{"a":2,"b":2}]', out)
+  end
+
+  def test_activerecord_result_with_indent
+    out, err, status = run_with_activerecord_result(<<~RUBY)
+      result = ActiveRecord::Result.new(%w[a], [[1], [2]])
+      puts Oj.dump(result, mode: :rails, indent: 2)
+      print Oj.dump(result, mode: :rails, indent: '  ', array_nl: "\\n")
+    RUBY
+
+    assert_predicate(status, :success?, err)
+    pretty = %|[\n  {\n    "a":1\n  },\n  {\n    "a":2\n  }\n]|
+    assert_equal("#{pretty}\n#{pretty}", out)
+  end
+
   def test_encoder_without_options_survives_gc_during_new
     lib = File.expand_path('../lib', __dir__)
     ext = File.expand_path('../ext', __dir__)
