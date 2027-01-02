@@ -174,13 +174,13 @@ class CustomJuice < Minitest::Test
       @opts = opts
     end
 
-    def to_json(*)
+    def to_hash
       Oj.default_options = @opts
-      '"set"'
+      {'set' => true}
     end
   end
 
-  # Lets another thread run while a dump is in progress, as any to_json that
+  # Lets another thread run while a dump is in progress, as any to_hash that
   # does I/O would.
   class WaitsForThread
     def initialize(go, done)
@@ -188,10 +188,10 @@ class CustomJuice < Minitest::Test
       @done = done
     end
 
-    def to_json(*)
+    def to_hash
       @go.push(true)
       @done.pop
-      '"waited"'
+      {'waited' => true}
     end
   end
 
@@ -1054,45 +1054,46 @@ class CustomJuice < Minitest::Test
   # again when it ended. A call must go on with the options it started with.
   # Each replacement here is as large as what it replaces, as the allocator
   # then hands out the freed memory again right away.
-  def test_default_ignore_replaced_in_to_json
+  def test_default_ignore_replaced_in_to_hash
     Oj.default_options = {:ignore => [Plain, Rex, Jeez]}
     setter = SetsDefaults.new(:ignore => [Other, Rex, Jeez])
-    json = Oj.dump({'a' => setter, 'b' => Plain.new, 'c' => Other.new}, :use_to_json => true)
+    json = Oj.dump({'a' => setter, 'b' => Plain.new, 'c' => Other.new}, :use_to_hash => true)
 
-    assert_equal(%|{"a":"set","c":{"y":2}}|, json)
+    assert_equal(%|{"a":{"set":true},"c":{"y":2}}|, json)
   end
 
-  def test_default_create_id_replaced_in_to_json
+  def test_default_create_id_replaced_in_to_hash
     Oj.default_options = {:create_id => 'c' * 40, :create_additions => true}
     setter = SetsDefaults.new(:create_id => 'k' * 40)
-    json = Oj.dump([setter, Plain.new], :use_to_json => true)
+    json = Oj.dump([setter, Plain.new], :use_to_hash => true)
 
-    assert_equal(%|["set",{"#{'c' * 40}":"CustomJuice::Plain","x":1}]|, json)
+    assert_equal(%|[{"set":true},{"#{'c' * 40}":"CustomJuice::Plain","x":1}]|, json)
   end
 
-  def test_default_only_replaced_in_to_json
+  def test_default_only_replaced_in_to_hash
     a = 'a' * 40
     b = 'b' * 40
     c = 'c' * 40
     Oj.default_options = {:only => [a, b]}
     setter = SetsDefaults.new(:only => [a, c])
-    json = Oj.dump({a => setter, b => 2, c => 3}, :use_to_json => true)
+    json = Oj.dump({a => setter, b => 2, c => 3}, :use_to_hash => true)
 
-    assert_equal(%|{"#{a}":"set","#{b}":2}|, json)
+    # :only is applied to the Hash from to_hash as well, which leaves it empty.
+    assert_equal(%|{"#{a}":{},"#{b}":2}|, json)
   end
 
-  def test_default_except_replaced_in_to_json
+  def test_default_except_replaced_in_to_hash
     b = 'b' * 40
     c = 'c' * 40
     Oj.default_options = {:except => [b]}
     setter = SetsDefaults.new(:except => [c])
-    json = Oj.dump({'a' => setter, b => 2, c => 3}, :use_to_json => true)
+    json = Oj.dump({'a' => setter, b => 2, c => 3}, :use_to_hash => true)
 
-    assert_equal(%|{"a":"set","#{c}":3}|, json)
+    assert_equal(%|{"a":{"set":true},"#{c}":3}|, json)
   end
 
   # No class has to set the defaults from inside the dump. Another thread can
-  # do it while a to_json method of the dump lets it run.
+  # do it while a to_hash method of the dump lets it run.
   def test_default_ignore_replaced_by_another_thread
     Oj.default_options = {:ignore => [Plain, Rex, Jeez]}
     go = Queue.new
@@ -1102,10 +1103,10 @@ class CustomJuice < Minitest::Test
       Oj.default_options = {:ignore => [Other, Rex, Jeez]}
       done.push(true)
     end
-    json = Oj.dump({'a' => WaitsForThread.new(go, done), 'b' => Plain.new, 'c' => Other.new}, :use_to_json => true)
+    json = Oj.dump({'a' => WaitsForThread.new(go, done), 'b' => Plain.new, 'c' => Other.new}, :use_to_hash => true)
     setter.join
 
-    assert_equal(%|{"a":"waited","c":{"y":2}}|, json)
+    assert_equal(%|{"a":{"waited":true},"c":{"y":2}}|, json)
   end
 
   def test_default_create_id_replaced_in_json_create
