@@ -249,7 +249,7 @@ class OjWriter < Minitest::Test
       w.push_value(value)
       w.push_value(w)
       w.pop
-      assert_equal(%|["#{value}",["#{value}"]\n|, w.to_s, mode.inspect)
+      assert_equal(%|["#{value}",["#{value}",]\n|, w.to_s, mode.inspect)
     end
   end
 
