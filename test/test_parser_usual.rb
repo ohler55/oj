@@ -768,8 +768,8 @@ class UsualTest < Minitest::Test
     end
   end
 
-  # A name that was looked up and not found stays in the class cache. It must
-  # not hide the change when missing_class is set to something else later.
+  # A name that was looked up and not found must not hide the change when
+  # missing_class is set to something else later.
   def test_class_cache_missing_class_set_again
     [false, true].each do |class_cache|
       name = "UsualChange#{class_cache}"
@@ -795,6 +795,24 @@ class UsualTest < Minitest::Test
       end
       assert_raises(LoadError) { p.parse(%({"^":"#{name}Other","a":1})) }
       refute(Object.const_defined?("#{name}Other"))
+    end
+  end
+
+  # A name that is not found is not kept in the class cache, so a class that is
+  # defined after the first lookup is found.
+  def test_class_cache_class_defined_later
+    [:ignore, :raise].each do |missing_class|
+      name = "UsualLater#{missing_class}"
+      json = %({"^":"#{name}","a":1})
+      p = Oj::Parser.new(:usual, create_id: '^', missing_class: missing_class, class_cache: true)
+
+      if :raise == missing_class
+        assert_raises(LoadError) { p.parse(json) }
+      else
+        assert_equal(Hash, p.parse(json).class)
+      end
+      Object.const_set(name, Class.new)
+      assert_equal(name, p.parse(json).class.name)
     end
   end
 
