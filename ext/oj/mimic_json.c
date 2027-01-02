@@ -456,11 +456,6 @@ static VALUE mimic_generate_core(int argc, VALUE *argv, Options copts) {
     } else {
         VALUE active_hack[1];
 
-        if (Qundef == state_class) {
-            rb_warn("Oj::Rails.mimic_JSON was called implicitly. "
-                    "Call it explicitly beforehand if you want to remove this warning.");
-            oj_define_mimic_json(0, NULL, Qnil);
-        }
         active_hack[0] = rb_funcall(state_class, oj_new_id, 0);
         rstr           = oj_dump_obj_to_str(*argv, copts, &out, 1, active_hack);
     }
@@ -494,8 +489,16 @@ static VALUE mimic_generate_core(int argc, VALUE *argv, Options copts) {
  */
 VALUE
 oj_mimic_generate(int argc, VALUE *argv, VALUE self) {
-    struct _options copts = oj_default_options;
+    struct _options copts;
 
+    // The mimic setup replaces the default options so it has to be done
+    // before they are copied.
+    if (1 == argc && Qundef == state_class) {
+        rb_warn("Oj::Rails.mimic_JSON was called implicitly. "
+                "Call it explicitly beforehand if you want to remove this warning.");
+        oj_define_mimic_json(0, NULL, Qnil);
+    }
+    copts             = oj_default_options;
     copts.str_rx.head = NULL;
     copts.str_rx.tail = NULL;
 
