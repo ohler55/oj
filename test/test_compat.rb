@@ -284,6 +284,39 @@ class CompatJuice < Minitest::Test
     dump_and_load(-95.640172, false)
   end
 
+  # A whole number is written in full when it fits in a long long, which is
+  # how a whole number is detected. 2**63 is the first Float that does not fit.
+  def test_float_whole_number_range
+    [:compat, :strict, :null, :object, :custom, :rails, :wab].each do |mode|
+      assert_equal('9223372036854774784.0', Oj.dump((2.0**63).prev_float, mode: mode), mode)
+      assert_equal('-9223372036854775808.0', Oj.dump(-(2.0**63), mode: mode), mode)
+      [2.0**63, (2.0**63).next_float, (-(2.0**63)).prev_float, 1e300, -1e300].each do |f|
+        assert_match(/\A-?\d(\.\d+)?e\+\d+\z/, Oj.dump(f, mode: mode), "#{f} #{mode}")
+      end
+    end
+  end
+
+  # Float#to_s can be redefined to return more than fits in the 64 byte buffer
+  # it is copied to. Compat and rails mode use it for every Float. The others
+  # use it when the formatted Float looks like a rounding error.
+  def test_float_to_s_longer_than_the_buffer
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY)
+      require 'oj'
+      class Float
+        def to_s
+          '1' * 200
+        end
+      end
+      print Oj.dump(1.5, mode: :compat), ' '
+      print Oj.dump(0.100000000000001, mode: :strict), ' '
+      print Oj::Rails.encode(1.5)
+    RUBY
+    assert_predicate(status, :success?, err)
+    assert_equal(Array.new(3, '1' * 63).join(' '), out)
+  end
+
   def test_string
     dump_and_load('', false)
     dump_and_load('abc', false)

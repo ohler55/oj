@@ -87,7 +87,7 @@ static void dump_float(VALUE obj, int depth, Out out, bool as_ok) {
                 cnt = sizeof(nan_val) - 1;
                 break;
             }
-        } else if (d == (double)(long long int)d) {
+        } else if (oj_float_is_whole(d)) {
             cnt = snprintf(buf, sizeof(buf), "%.1f", d);
         } else if (0 == out->opts->float_prec) {
             volatile VALUE rstr = oj_safe_string_convert(obj);

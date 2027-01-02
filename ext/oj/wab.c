@@ -99,7 +99,7 @@ static void dump_float(VALUE obj, int depth, Out out, bool as_ok) {
     } else {
         if (OJ_INFINITY == d || -OJ_INFINITY == d || isnan(d)) {
             raise_wab(obj);
-        } else if (d == (double)(long long int)d) {
+        } else if (oj_float_is_whole(d)) {
             cnt = snprintf(buf, sizeof(buf), "%.1f", d);
         } else {
             cnt = snprintf(buf, sizeof(buf), "%0.16g", d);
