@@ -1274,20 +1274,13 @@ static void parse(ojParser p, const byte *json, size_t len, bool more) {
             p->map = trail_map;
         }
     }
-    if (0 == p->depth) {
-        switch (p->map[256]) {
-        case '0':
-        case 'd':
-        case 'f':
-        case 'X':
-        case 'D':
-        case 'g':
-        case 'Y':
-            p->cur = b - json;
-            calc_num(p);
-            break;
-        }
+    if (b < end) {
+        // The loop stops at a NUL byte, which is only the end of the input
+        // when it is the terminator that follows the last byte.
+        p->col = b - json - p->col;
+        parse_error(p, "unexpected NUL byte");
     }
+    p->cur = b - json;
     return;
 }
 
@@ -1613,7 +1606,26 @@ static void validate_non_primitives_are_complete(ojParser p) {
     }
 }
 
+// A top level number has no closing character, so it is only complete, and
+// added, when the end of the input is reached and not at the end of each
+// block read from a file or a stream.
+static void finish_top_level_number(ojParser p) {
+    if (0 < p->depth) {
+        return;
+    }
+    switch (p->map[256]) {
+    case '0':
+    case 'd':
+    case 'f':
+    case 'X':
+    case 'D':
+    case 'g':
+    case 'Y': calc_num(p); break;
+    }
+}
+
 static void validate_document_end(ojParser p) {
+    finish_top_level_number(p);
     validate_primitives_are_complete(p);
     validate_number_is_complete(p);
     validate_string_is_complete(p);

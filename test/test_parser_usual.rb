@@ -141,6 +141,66 @@ class UsualTest < Minitest::Test
     end
   end
 
+  # A number at the top level was added at the end of each block read, so a
+  # number split across two reads was cut at the end of the first read.
+  def test_top_level_number_split_across_reads
+    reader_for = lambda do |parts|
+      chunks = parts.dup
+      reader = Object.new
+      reader.define_singleton_method(:eof?) { chunks.empty? }
+      reader.define_singleton_method(:readpartial) { |_size, buf| buf.replace(chunks.shift) }
+      reader
+    end
+    parser = Oj::Parser.new(:usual)
+
+    [
+      [%w[12 34], 1234],
+      [['-12', '.5e3'], -12_500.0],
+      [%w[12345678901 234567890123], BigDecimal('12345678901234567890123')],
+      [['12 3', '45 ', '6'], [12, 345, 6]],
+      [['12', ' 34'], [12, 34]],
+      [%w[1 2 3], 123],
+    ].each do |parts, expected|
+      assert_equal(expected, parser.load(reader_for.call(parts)), parts.inspect)
+      assert_equal(expected, parser.parse(parts.join), parts.inspect)
+    end
+    error = assert_raises(EncodingError) { parser.load(reader_for.call(['12', '.'])) }
+    assert_match(/incomplete number/i, error.message)
+
+    # Files are read in blocks of 16384 bytes.
+    Tempfile.create(['usual', '.json']) do |f|
+      f.write((' ' * 16_382) + '123456')
+      f.close
+
+      assert_equal(123_456, parser.file(f.path))
+    end
+  end
+
+  # The parse loop stops at a NUL byte, so what came after one was not read.
+  def test_nul_byte
+    [Oj::Parser.new(:usual), Oj::Parser.new(:validate), Oj::Parser.new(:saj)].each do |parser|
+      ["[1,2]\0{\"more\":true}", "[1,2]\0", "\0[1,2]", "[1,\0 2]", "12\0", "1\0 2"].each do |json|
+        error = assert_raises(EncodingError, json.inspect) { parser.parse(json.dup) }
+        assert_match(/unexpected NUL byte/i, error.message, json.inspect)
+
+        error = assert_raises(EncodingError, json.inspect) { parser.load(StringIO.new(json.dup)) }
+        assert_match(/unexpected NUL byte/i, error.message, json.inspect)
+
+        Tempfile.create('usual_nul.json') do |f|
+          f.binmode
+          f.write(json)
+          f.close
+          error = assert_raises(EncodingError, json.inspect) { parser.file(f.path) }
+          assert_match(/unexpected NUL byte/i, error.message, json.inspect)
+        end
+      end
+      assert_raises(EncodingError) { parser.parse("\"a\0b\"") }
+      assert_raises(EncodingError) { parser.parse("{\"a\0\":1}") }
+    end
+    # An escaped NUL in a string is still fine.
+    assert_equal(["a\u0000b"], Oj::Parser.new(:usual).parse('["a\\u0000b"]'))
+  end
+
   def test_not_closed_top_level_object
     parser = Oj::Parser.new(:usual)
 
