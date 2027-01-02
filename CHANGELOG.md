@@ -1,5 +1,129 @@
 # CHANGELOG
 
+## 3.17.9 - 2027-01-02
+
+Most of this release fixes memory safety problems, memory leaks, and JSON that Oj read or wrote differently from what the mode promises. Some input that used to be accepted now raises. See "Changed" before upgrading.
+
+### Changed
+
+- Strict and compat modes reject more invalid JSON: leading zeros and missing integer digits such as `012` and `-`, and a form feed or NUL outside of strings. (#1232, #1233)
+- Strict mode rejects an exponent without digits such as `1e` with `bigdecimal_load: :fast` too. In compat mode, `Oj.load` raises `EncodingError` for it, or `JSON::ParserError` after `Oj.mimic_JSON`. Before, it could be `Oj::ParseError`. (#1249)
+- Strict mode rejects a leading `+` and a trailing decimal point from an IO, as it already did from a String. (#1234)
+- Compat mode rejects a control character after a backslash. (#1235)
+- `Oj.strict_load`, `Oj.compat_load`, `Oj.object_load`, `Oj.wab_load`, and `JSON.load` parse in their own mode instead of the mode in `Oj.default_options`. `Oj.strict_load("+1")` now raises. For an empty IO, `JSON.load` now returns `nil` by default and `Oj.compat_load` raises, whatever the default mode is. (#1228)
+- `Oj.load`, `Oj::Doc`, and `Oj.saj_parse` raise for an escaped surrogate followed by an escape that does not complete the pair, such as `"\ud800\u0041"`, instead of combining the two into another character. With `allow_invalid_unicode: true`, which `Oj.mimic_JSON` sets, `Oj.load` of a String keeps each surrogate as invalid UTF-8 instead. (#1213)
+- `Oj::Parser#parse`, `#load`, and `#file` raise for a truncated document instead of returning `nil`. (#1237)
+- `Oj::Doc` rejects text or NULs before the document, text after it, and invalid numbers such as `-`, and keeps escaped NULs in strings and keys. NUL padding at the end is still accepted. (#1258)
+- `Oj::Doc.open` limits the nesting by the Fiber and Thread stack sizes instead of the main thread's. With the default sizes on x86_64 Linux, the limit is about 1,300 to 2,000 levels, depending on the compiler. (#1200)
+- `Oj::Parser.safe` applies `max_depth` to the top-level object or array as well. (#1243)
+- `Oj.load_file` raises `IOError` when the file cannot be opened instead of returning `nil` or raising a parse error. (#1226)
+- `Oj::Doc.open_file` raises `IOError` when given a directory. (#1224)
+- `Oj::Parser` raises `RuntimeError` when a callback changes the options of the running parser or parses with it again. Use a second parser for that. (#1170)
+- `Oj::Parser.new(:object)`, which crashed on the first parse, raises `ArgumentError` because that mode is not implemented. (#1219)
+- `Oj.to_file`, `Oj.to_stream`, `JSON.dump` after `Oj.mimic_JSON`, `Oj::StreamWriter.new`, and `Oj.register_odd_raw` raise `ArgumentError` when a required argument is missing. (#1180)
+- `Oj::Rails::Encoder.new` raises `ArgumentError` for more than one argument, and a subclass gets its own instance and `initialize`. (#1208)
+- Custom mode dumps NaN and negative infinity as `null` by default, as it already did for positive infinity. (#1216)
+- Non-finite BigDecimals follow the `:nan` option in strict, null, and custom modes, as Floats do. By default custom mode writes `null` and the other two raise. Wab mode always raises for them. (#1215, #1217)
+- The `:ascii` and `:xss_safe` escape modes raise `EncodingError` for lone surrogates, overlong UTF-8, and code points above U+10FFFF. (#1218, #1221)
+- `JSON.dump` after `Oj.mimic_JSON` writes `NaN` and `Infinity` like the json gem instead of raising. (#1244)
+- Compat mode with `use_to_json` calls a `to_json` defined on a class or module. (#1230)
+- After `Oj.optimize_rails`, `to_json`, `JSON.generate`, and `JSON.dump` write 17 digits for a Float that needs them, such as `0.1 + 0.2`, instead of rounding it to 16. Except in compat mode, `Oj.load` reads a number with 17 digits as a BigDecimal. Use `bigdecimal_load: :float` to get a Float. (#1263)
+- Object mode writes the parts of a `Complex` and a `Regexp`, which used to be lost. Older versions of Oj load the new form as a Hash. (#1246)
+- After `Oj.mimic_JSON`, `max_nesting` is checked across nested `to_json` calls that pass the State on. `JSON.generate`, `JSON.pretty_generate`, and `JSON.dump` raise `JSON::NestingError` when objects are nested more than 100 levels deep that way, unless a higher limit is given. (#1245, #1248)
+- Elements added to an Array while it is being dumped are written too, as the json gem does. (#1269)
+- The first `Oj.generate(obj)` call uses the same options as later calls. Options set with `Oj.default_options=` before it, such as `:except` and `:only`, are no longer used for that call, invalid UTF-8 raises, and the nesting limit is 100. To keep such options, call `Oj.mimic_JSON` first and set them after that. (#1275)
+- `Oj::Parser` raises a parse error for a `\u` surrogate escape that is not half of a pair, such as `"\ud800"`. It used to return a String with a broken encoding. (#1266)
+- `Oj::Parser` with `create_id` and `class_cache: true` follows `missing_class`. Classes that are not defined used to be defined unless `missing_class` was set after `class_cache`. With the default of `:ignore` the value is now a Hash, and `:raise` raises `LoadError`. Set `missing_class: :auto` to define them. A class defined after its name was first looked up is now found. (#1265)
+
+### Memory safety
+
+- Fixed a buffer under-read in `Oj.to_stream` when a write would block. (#1163)
+- Fixed a use-after-return in `Oj::StringWriter` when it calls `to_json` or `as_json`. (#1164)
+- Fixed a buffer overflow for long Struct member names in rails mode. (#1165)
+- Fixed buffer overflows when closing nested objects, Structs, and Ranges. (#1166, #1167)
+- Fixed a use-after-free when a callback changes the options of a running `Oj::Parser`, and a segmentation fault in `Oj::Parser#load` on Windows. (#1170)
+- Fixed a buffer overflow when dumping nested data with a negative indent. (#1171)
+- Fixed a buffer under-read when a dump with indent produces no output. (#1172)
+- Fixed odd attribute names changing when a getter compacts the heap. (#1179)
+- Fixed a segmentation fault after a failed `Oj.register_odd` or `Oj.register_odd_raw`. (#1182)
+- Fixed a segmentation fault after GC compaction when the default options hold classes or regexps. (#1183)
+- Fixed a use-after-free of circular references in object mode. (#1185)
+- Fixed a segmentation fault in `Oj::Parser` on a decimal with 2^31 or more leading fraction zeros. (#1187)
+- Fixed a segmentation fault in strict, null, and wab modes when `hash_class` is not a Hash subclass. (#1188)
+- Fixed a segmentation fault when an `Oj::Doc#each_leaf` block changes the location of the doc. `each_leaf` now returns the doc to its starting location. (#1192)
+- Fixed GC aborts for `Oj::Rails::Encoder` instances created without options. (#1195)
+- Fixed segmentation faults with `:match_string` on Windows and after GC compaction. (#1196, #1202)
+- Fixed a stack overflow in `Oj::Doc#where` and `#path` with long keys. (#1197)
+- Fixed a segmentation fault in custom mode when a `json_create` compacts the heap in a deep document. (#1210)
+- Fixed wrong keys when the GC compacts while an `ActiveRecord::Result` is dumped. (#1214)
+- Fixed a segmentation fault on Ruby 4.1 when leaving an `Oj.load` block early. (#1236)
+- Fixed a use-after-free of class names when dumping Structs, objects, and classes. (#1241, #1242)
+- Fixed a segmentation fault when the options given to `JSON.pretty_generate` are not a Hash, such as `false` or an Integer. (#1248)
+- Fixed a use-after-free of arrays in `Oj.sc_parse`. (#1252)
+- Fixed a use-after-free when loading deeply nested JSON from an IO. (#1253)
+- Fixed a use-after-free when dumping BigDecimals and `to_s` results. (#1254)
+- Keep dumped strings safe from the GC without relying on `volatile`. (#1259)
+- Fixed a segmentation fault when loading malformed built-in objects in custom mode with `create_additions`. (#1256)
+- Fixed an over-read of class names that end with a colon. (#1257)
+- Fixed a stack buffer overflow in the `Oj.saj_parse` error message when the extension is built from a long source path. (#1268)
+- Fixed a crash when an Array shrinks while it is being dumped. (#1269)
+- Fixed a segmentation fault and out of bounds reads when dumping an `ActiveRecord::Result` with short rows, or with columns or rows that are not Arrays. (#1270)
+
+### Memory leaks
+
+- Fixed memory and handle leaks when an `Oj::Parser` is freed. (#1168)
+- Fixed the leak when `Oj::Parser#symbol_keys` is set to true again. (#1169)
+- Fixed the leak when `Oj.load` raises on an invalid key name. (#1174)
+- Fixed the leak of long object keys when `Oj::Parser` raises. (#1177)
+- Fixed the leak when a long attribute name is not valid UTF-8. (#1178)
+- Fixed the leak when dumping a long dotted odd attribute raises. (#1181)
+- Fixed the leak when `Oj.load` raises while handling a long escaped string. (#1189)
+- Fixed the leak of copied keys and class names when `Oj.load` fails. (#1190)
+- Fixed the leak from repeated `create_id` keys in compat mode. (#1191)
+- Fixed the leaks of `:match_string` regexps in dumps, in failed loads, and on Windows. (#1196, #1205, #1206)
+- Fixed the class cache growing with other names for the same class. (#1211)
+- Fixed the buffer and file descriptor leaks when `Oj::Doc#dump` fails. (#1222)
+- Fixed the file descriptor leak when `Oj::Doc.open_file` is given a directory. (#1224)
+- Fixed the buffer leaks in `Oj::StreamWriter.new` and `Oj::StringWriter.new` when an option is invalid. (#1227)
+- Fixed the leak of a Symbol for each class name in the JSON that is not defined. (#1264)
+
+### Parsing and dumping
+
+- Fixed `Oj::Parser#load` returning a half-built value after an `EOFError`. (#1176)
+- Fixed a deadlock when an autoload runs during a class lookup. (#1186)
+- Fixed `Oj::Parser` treating object keys with escapes or non-ASCII characters as values. (#1193)
+- Fixed object mode dumping String keys of a Hash such as `^o` in a form that loads as one of Oj's own markers. (#1198)
+- Fixed object mode dumping Strings that are not UTF-8 as raw bytes. (#1220)
+- Fixed Symbols and Struct member names that are not UTF-8 being dumped as raw bytes, and Struct member names not being escaped. (#1238, #1240)
+- Fixed rounding errors of decimals in `Oj.saj_parse`. (#1229)
+- Fixed `Oj.sc_parse` reporting empty input after a completed parse when `Oj.mimic_JSON` is in use. (#1247)
+- Fixed `JSON.pretty_generate` and `JSON::State#generate` ignoring the options of a State. (#1248)
+- Fixed `JSON.pretty_generate` losing the indentation of a nested `to_json`. (#1245)
+- Fixed `Oj::StringWriter` and `Oj::StreamWriter` ignoring the `:omit_nil` option. (#1261)
+- Fixed an `Oj::StringWriter` dumped with `use_raw_json: true` losing its last byte when it holds a single value, is still open, or uses a negative indent. (#1273)
+- Fixed the `:custom` mode dump of a Struct or Data with no members writing `}` instead of `{}`. (#1274)
+- Fixed an `EncodingError` on Ruby 3.4 and earlier when a class name in the JSON has characters outside of ASCII. Such a class is now found. (#1264)
+- Fixed integer overflow when reading long numbers. With `bigdecimal_load: :fast`, a number with more than 18 digits after the decimal point gives the same Float as with `:float`. In object mode with `circular: true`, an ID too big for a `long` is unknown instead of pointing to another object. A custom mode Time with more than 9 fraction digits has the right nanoseconds. (#1267)
+- Fixed `Oj::Parser` with `decimal: :bigdecimal` keeping only 6 digits of a number with about 16 digits or fewer. A number outside the range of a long double no longer raises or loads as `0.0`. (#1272)
+
+### Rails
+
+- Fixed rails mode exposing fields that an `as_json` excludes by default, because the calls for Array elements and Hash values shared one options Hash. (#1194)
+- Fixed `Oj::Rails.optimize` raising `TypeError` after GC compaction. (#1184)
+- Raise `NoMemoryError` for a chain of more than 1,000 `as_json` calls, such as one that never ends, instead of running out of stack. (#1262)
+- Fixed broken times in rails mode when `ActiveSupport::JSON::Encoding.time_precision` is negative. (#1271)
+
+### Performance
+
+- Speed up dumping optimized objects in rails mode. (#1207)
+- Speed up parsing deeply nested JSON, which took quadratic time in the depth. (#1251)
+
+### Documentation and packaging
+
+- Corrected the description of the `:unicode_xss` escape mode, which does not make the output XSS safe. (#1209)
+- Updated the supported versions and how to report a vulnerability. (#1199, #1201)
+- Keep files that git does not track out of the released gem. (#1255)
+
 ## 3.17.8 - 2026-11-03
 
 ### Fixed

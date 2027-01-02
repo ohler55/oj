@@ -1,4 +1,4 @@
 module Oj
   # Current version of the module.
-  VERSION = '3.17.8'
+  VERSION = '3.17.9'
 end
