@@ -40,4 +40,22 @@ class Generator < Minitest::Test
     assert_equal("JSON::GeneratorError\nJSON::GeneratorError\n", out)
   end
 
+  # Only the first call without options sets up the mimic. A call with
+  # options, or a later call, must not replace the default options.
+  def test_mimic_setup_only_on_first_call_without_options
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY)
+      require 'oj'
+      Oj.generate([1], {})
+      p Oj.default_options[:mode]
+      Oj.generate([1])
+      p Oj.default_options[:mode]
+      Oj.default_options = { indent: 2 }
+      p Oj.generate([1])
+    RUBY
+    assert_predicate(status, :success?, err)
+    assert_equal(":object\n:compat\n\"[\\n  1\\n]\\n\"\n", out)
+  end
+
 end
