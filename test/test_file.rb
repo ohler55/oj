@@ -369,6 +369,54 @@ class FileJuice < Minitest::Test
     end
   end
 
+  LOAD_FILE_MODES = %i[object strict compat null custom rails wab].freeze
+
+  # A directory can be opened but not read. The failed read was taken as the
+  # end of the file, so nil was returned as for an empty file.
+  def test_load_file_on_a_directory
+    err = assert_raises(IOError) { Oj.load_file(__dir__) }
+    assert_includes(err.message, __dir__)
+
+    LOAD_FILE_MODES.each do |mode|
+      assert_raises(IOError, mode.inspect) { Oj.load_file(__dir__, mode: mode) }
+      assert_raises(IOError, mode.inspect) { Oj.load_file(__dir__, mode: mode, empty_string: false) }
+    end
+  end
+
+  def test_load_file_modes
+    json = %({"a":[1,2,{"b":true}],"c":null})
+    Tempfile.create('file_test_modes.json') do |f|
+      f.write(json)
+      f.close
+
+      LOAD_FILE_MODES.each do |mode|
+        assert_equal(Oj.load(json, mode: mode), Oj.load_file(f.path, mode: mode), mode.inspect)
+      end
+    end
+  end
+
+  # The file was left open when an option raised before the parse started.
+  def test_load_file_closes_the_file
+    skip 'needs /dev/fd' unless File.directory?('/dev/fd')
+
+    Dir.mktmpdir do |dir|
+      good = File.join(dir, 'good.json')
+      bad  = File.join(dir, 'bad.json')
+      File.write(good, '[1,2,3]')
+      File.write(bad, '[1,2,')
+
+      before = Dir.children('/dev/fd').size
+      50.times do
+        assert_raises(TypeError) { Oj.load_file(good, mode: :strict, hash_class: 5) }
+        assert_raises(Oj::ParseError) { Oj.load_file(bad, mode: :strict) }
+        assert_raises(IOError) { Oj.load_file(good, mode: :strict) { |_doc| raise IOError.new('from the block') } }
+        assert_equal([1, 2, 3], Oj.load_file(good, mode: :strict))
+      end
+
+      assert_equal(before, Dir.children('/dev/fd').size)
+    end
+  end
+
   # Close fd 0 in the child after loading Oj so the next open can reuse it.
   def test_load_file_when_fd_0_is_closed
     skip 'uses the x86_64 Linux close syscall on CRuby' unless RUBY_ENGINE == 'ruby' && RUBY_PLATFORM.start_with?('x86_64-linux')

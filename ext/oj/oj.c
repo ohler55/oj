@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -1579,6 +1580,28 @@ static VALUE load(int argc, VALUE *argv, VALUE self) {
     return oj_object_parse(argc, argv, self);
 }
 
+struct _loadFileArg {
+    int       argc;
+    VALUE    *argv;
+    ParseInfo pi;
+    int       fd;
+};
+
+static VALUE load_file_body(VALUE x) {
+    struct _loadFileArg *a = (struct _loadFileArg *)x;
+
+    return oj_pi_sparse(a->argc, a->argv, a->pi, a->fd);
+}
+
+static VALUE load_file_close(VALUE x) {
+#ifdef _WIN32
+    rb_w32_close(((struct _loadFileArg *)x)->fd);
+#else
+    close(((struct _loadFileArg *)x)->fd);
+#endif
+    return Qnil;
+}
+
 /* Document-method: load_file
  * call-seq: load_file(path, options={}) { _|_obj, start, len_|_ }
  *
@@ -1594,7 +1617,7 @@ static VALUE load(int argc, VALUE *argv, VALUE self) {
  *
  * If the input file is not a valid JSON document (an empty file is not a valid
  * JSON document) an exception is raised. An IOError is raised if the file
- * cannot be opened.
+ * cannot be opened or is a directory.
  *
  * This is a stream based parser which allows a large or huge file to be loaded
  * without pulling the whole file into memory.
@@ -1615,10 +1638,11 @@ static VALUE load(int argc, VALUE *argv, VALUE self) {
  * Returns [_Object_|_Hash_|_Array_|_String_|_Fixnum_|_Float_|_Boolean_|_nil_]
  */
 static VALUE load_file(int argc, VALUE *argv, VALUE self) {
-    char             *path;
-    int               fd;
-    Mode              mode = oj_default_options.mode;
-    struct _parseInfo pi;
+    char               *path;
+    int                 fd;
+    Mode                mode = oj_default_options.mode;
+    struct _parseInfo   pi;
+    struct _loadFileArg arg;
 
     if (1 > argc) {
         rb_raise(rb_eArgError, "Wrong number of arguments to load().");
@@ -1672,20 +1696,35 @@ static VALUE load_file(int argc, VALUE *argv, VALUE self) {
     if (0 > fd) {
         rb_raise(rb_eIOError, "%s: %" PRIsVALUE, strerror(errno), argv[0]);
     }
+    {
+        // A directory can be opened but not read. The failed read would be
+        // taken as the end of an empty file.
+        struct stat info;
+
+        if (0 == fstat(fd, &info) && S_ISDIR(info.st_mode)) {
+            close(fd);
+            rb_raise(rb_eIOError, "%s: %" PRIsVALUE, strerror(EISDIR), argv[0]);
+        }
+    }
 #endif
     switch (mode) {
     case StrictMode:
-    case NullMode: oj_set_strict_callbacks(&pi); return oj_pi_sparse(argc, argv, &pi, fd);
-    case CustomMode: oj_set_custom_callbacks(&pi); return oj_pi_sparse(argc, argv, &pi, fd);
+    case NullMode: oj_set_strict_callbacks(&pi); break;
+    case CustomMode: oj_set_custom_callbacks(&pi); break;
     case CompatMode:
-    case RailsMode: oj_set_compat_callbacks(&pi); return oj_pi_sparse(argc, argv, &pi, fd);
-    case WabMode: oj_set_wab_callbacks(&pi); return oj_pi_sparse(argc, argv, &pi, fd);
+    case RailsMode: oj_set_compat_callbacks(&pi); break;
+    case WabMode: oj_set_wab_callbacks(&pi); break;
     case ObjectMode:
-    default: break;
+    default: oj_set_object_callbacks(&pi); break;
     }
-    oj_set_object_callbacks(&pi);
+    arg.argc = argc;
+    arg.argv = argv;
+    arg.pi   = &pi;
+    arg.fd   = fd;
 
-    return oj_pi_sparse(argc, argv, &pi, fd);
+    // The file is closed here and not by oj_pi_sparse() so that it is closed
+    // on every way out, including an option that raises before the parse.
+    return rb_ensure(load_file_body, (VALUE)&arg, load_file_close, (VALUE)&arg);
 }
 
 /* Document-method: safe_load
