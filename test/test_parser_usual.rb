@@ -715,6 +715,17 @@ class UsualTest < Minitest::Test
     p = Oj::Parser.new(:usual, create_id: '^')
     assert_equal('UsualTest::Ünï', p.parse('{"^":"UsualTest::Ünï","a":1}').class.name)
     assert_equal({ '^' => 'UsualTest::Ünknown', 'a' => 1 }, p.parse('{"^":"UsualTest::Ünknown","a":1}'))
+
+    json = '{"^":"UsualTest::Äuto::Öne","a":1}'
+    p.missing_class = :auto
+    assert_equal('UsualTest::Äuto::Öne', p.parse(json).class.name)
+    p = Oj::Parser.new(:usual, create_id: '^')
+    assert_same(UsualTest.const_get('Äuto').const_get('Öne'), p.parse(json).class)
+  end
+
+  def test_create_id_invalid_utf8_class_name
+    p = Oj::Parser.new(:usual, create_id: '^')
+    assert_equal({ '^' => "Z\xC0\x80", 'a' => 1 }, p.parse(%({"^":"Z\xC0\x80","a":1})))
   end
 
   def test_long_attribute_names

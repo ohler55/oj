@@ -1144,6 +1144,11 @@ class ObjectJuice < Minitest::Test
       opts = {:mode => :object, :class_cache => cache}
       assert_equal('ObjectJuice::Ünï', Oj.load('{"^o":"ObjectJuice::Ünï"}', opts).class.name)
       assert_raises(ArgumentError) { Oj.load('{"^o":"ObjectJuice::Ünknown"}', opts) }
+
+      name = "ObjectJuice::Äuto#{cache ? 'Cached' : ''}"
+      json = %({"^o":"#{name}"})
+      assert_equal(name, Oj.load(json, opts.merge(:auto_define => true)).class.name)
+      assert_equal(name, Oj.load(json, opts).class.name)
     end
   end
 

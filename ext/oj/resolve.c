@@ -23,7 +23,10 @@ inline static VALUE resolve_classname(VALUE mod, const char *classname, int auto
             clas = Qundef;
         }
     } else if (auto_define) {
-        clas = rb_define_class_under(mod, classname, oj_bag_class);
+        // The ID is made as UTF-8, as the lookup above is, so that a class
+        // with a name outside of ASCII is found again.
+        ci   = rb_intern3(classname, (long)strlen(classname), oj_utf8_encoding);
+        clas = rb_define_class_id_under(mod, ci, oj_bag_class);
     } else {
         clas = Qundef;
     }
