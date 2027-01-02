@@ -793,17 +793,8 @@ static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
         return;
     }
     if (rb_cRange == clas) {
-        assure_size(out, 1);
-        *out->cur++ = '"';
-        oj_dump_compat_val(rb_funcall(obj, oj_begin_id, 0), 0, out, false);
-        assure_size(out, 3);
-        APPEND_CHARS(out->cur, "..", 2);
-        if (Qtrue == rb_funcall(obj, oj_exclude_end_id, 0)) {
-            *out->cur++ = '.';
-        }
-        oj_dump_compat_val(rb_funcall(obj, oj_end_id, 0), 0, out, false);
-        assure_size(out, 1);
-        *out->cur++ = '"';
+        // The json gem writes a Range as the JSON string of its to_s.
+        oj_dump_obj_to_s(obj, out);
 
         return;
     }
@@ -817,7 +808,8 @@ static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
         size_t      size      = d3 * out->indent + 2;
         size_t      sep_len   = out->opts->dump_opts.before_size + out->opts->dump_opts.after_size + 2;
         const char *classname = rb_class2name(rb_obj_class(obj));
-        VALUE       args[100];
+        VALUE      *args;
+        VALUE       tmp;
         int         cnt;
         int         i;
 
@@ -835,10 +827,9 @@ static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
         // class in interpreted Ruby so length() may not be defined.
         cnt = FIX2INT(rb_funcall2(obj, oj_length_id, 0, 0));
 #endif
-        if (sizeof(args) / sizeof(*args) <= (size_t)cnt) {
-            // TBD allocate and try again
-            cnt = 99;
-        }
+        // ALLOCV_N uses the stack for a small count and a buffer the GC marks
+        // for a large one.
+        args = ALLOCV_N(VALUE, tmp, (size_t)cnt + 1);
         dump_obj_classname(rb_obj_class(obj), depth, out);
 
         assure_size(out, size + sep_len + 6);
@@ -861,6 +852,7 @@ static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
         }
         args[cnt] = Qundef;
         dump_values_array(args, depth, out);
+        ALLOCV_END(tmp);
         fill_indent(out, depth);
         *out->cur++ = '}';
         *out->cur   = '\0';
