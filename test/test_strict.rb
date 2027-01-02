@@ -960,6 +960,33 @@ class StrictJuice < Minitest::Test
     }
   end
 
+  def test_invalid_unicode_raises_with_unicode_xss_escape
+    invalid_unicode_scalars.merge(lone_surrogates).each do |name, str|
+      assert_raises(EncodingError, "#{name} as a value") do
+        Oj.dump(str, :mode => :strict, :escape_mode => :unicode_xss)
+      end
+      assert_raises(EncodingError, "#{name} as a key") do
+        Oj.dump({ str => 1 }, :mode => :strict, :escape_mode => :unicode_xss)
+      end
+    end
+  end
+
+  def test_valid_unicode_is_unchanged_with_unicode_xss_escape
+    valid_unicode_scalars.each do |str|
+      json = Oj.dump(str, :mode => :strict, :escape_mode => :unicode_xss)
+
+      assert_equal(%|"#{str}"|, json)
+      assert_equal(str, Oj.strict_load(json))
+      assert_equal(%|{"#{str}":1}|, Oj.dump({ str => 1 }, :mode => :strict, :escape_mode => :unicode_xss))
+    end
+  end
+
+  # The first and last code point of each UTF-8 length and both sides of the
+  # surrogate range.
+  def valid_unicode_scalars
+    ["\u007F", "\u0080", "\u07FF", "\u0800", "\uD7FF", "\uE000", "\uFFFF", "\u{10000}", "\u{10FFFF}"]
+  end
+
   def test_strict_load_ignores_default_mode
     orig = Oj.default_options
     [:object, :null, :compat, :wab, :custom, :rails].each do |mode|

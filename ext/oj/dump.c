@@ -582,19 +582,42 @@ static const char *dump_unicode(const char *str, const char *end, Out out, const
 }
 
 static const char *check_unicode(const char *str, const char *end, const char *orig) {
-    uint8_t b   = *(uint8_t *)str;
+    const char *start = str;
+    uint8_t     b     = *(uint8_t *)str;
+    // The range the first continuation byte has to be in. It is narrower
+    // after a lead byte that can start an overlong form, a surrogate or a
+    // code point above U+10FFFF, and empty after one that only starts those.
+    uint8_t lo  = 0x80;
+    uint8_t hi  = 0xBF;
     int     cnt = 0;
 
     if (0xC0 == (0xE0 & b)) {
         cnt = 1;
+        if (b < 0xC2) {
+            hi = 0x00;
+        }
     } else if (0xE0 == (0xF0 & b)) {
         cnt = 2;
+        if (0xE0 == b) {
+            lo = 0xA0;
+        } else if (0xED == b) {
+            hi = 0x9F;
+        }
     } else if (0xF0 == (0xF8 & b)) {
         cnt = 3;
+        if (0xF0 == b) {
+            lo = 0x90;
+        } else if (0xF4 == b) {
+            hi = 0x8F;
+        } else if (0xF4 < b) {
+            hi = 0x00;
+        }
     } else if (0xF8 == (0xFC & b)) {
         cnt = 4;
+        hi  = 0x00;
     } else if (0xFC == (0xFE & b)) {
         cnt = 5;
+        hi  = 0x00;
     } else {
         raise_invalid_unicode(orig, (int)(end - orig), (int)(str - orig));
     }
@@ -604,6 +627,14 @@ static const char *check_unicode(const char *str, const char *end, const char *o
         if (end <= str || 0x80 != (0xC0 & b)) {
             raise_invalid_unicode(orig, (int)(end - orig), (int)(str - orig));
         }
+    }
+    b = *(uint8_t *)(start + 1);
+    if (b < lo || hi < b) {
+        // The bytes are copied to the output as they are, so an overlong
+        // form, a surrogate, a code point above U+10FFFF or an obsolete 5 or
+        // 6-byte form would leave invalid UTF-8 in the JSON. Reject them like
+        // dump_unicode() does.
+        raise_invalid_unicode(orig, (int)(end - orig), (int)(start - orig));
     }
     return str;
 }

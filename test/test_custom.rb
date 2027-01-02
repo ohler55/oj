@@ -1231,6 +1231,140 @@ class CustomJuice < Minitest::Test
     }
   end
 
+  def test_invalid_unicode_raises_where_unicode_is_checked
+    unicode_checking_dumps.each do |dump_name, dump|
+      invalid_unicode_placements.each do |name, str|
+        assert_raises(EncodingError, "#{name} as a value with #{dump_name}") do
+          dump.call(str)
+        end
+        assert_raises(EncodingError, "#{name} as a key with #{dump_name}") do
+          dump.call({ str => 1 })
+        end
+      end
+    end
+  end
+
+  def test_valid_unicode_is_unchanged_where_unicode_is_checked
+    unicode_checking_dumps.each do |dump_name, dump|
+      valid_unicode_strings.each do |str|
+        assert_equal(%|"#{str}"|, dump.call(str), dump_name)
+        assert_equal(%|{"#{str}":1}|, dump.call({ str => 1 }), dump_name)
+        assert_equal(str, Oj.load(dump.call(str), :mode => :custom))
+      end
+    end
+  end
+
+  # Oj.mimic_JSON changes the whole process so it gets one of its own.
+  def test_invalid_unicode_raises_after_mimic_json
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~'RUBY')
+      require 'oj'
+      Oj.mimic_JSON
+      dumps = {
+        'JSON.generate'        => ->(obj) { JSON.generate(obj) },
+        'JSON.pretty_generate' => ->(obj) { JSON.pretty_generate(obj) },
+        'JSON.dump'            => ->(obj) { JSON.dump(obj) },
+        'Oj.generate'          => ->(obj) { Oj.generate(obj) },
+        'to_json'              => ->(obj) { obj.to_json }
+      }
+      bad = ["\xC0\xBC", "\xED\xA0\x80", "\xF4\x90\x80\x80", "\xF8\x88\x80\x80\x80"]
+      bad += bad.map { |str| ('x' * 15) + str + ('y' * 20) }
+      good = "\u007F\u0080\u07FF\u0800\uD7FF\uE000\uFFFF\u{10000}\u{10FFFF}"
+      dumps.each do |name, dump|
+        bad.each do |str|
+          [[str], { str => 1 }].each do |obj|
+            begin
+              dump.call(obj)
+              puts "#{name} did not raise for #{obj.inspect}"
+            rescue JSON::GeneratorError
+              # expected
+            end
+          end
+        end
+        puts "#{name} changed valid text" unless dump.call([good]).delete(" \n") == %|["#{good}"]|
+      end
+    RUBY
+
+    assert_predicate(status, :success?, err)
+    assert_equal('', out)
+  end
+
+  # HTML escaping in rails mode can only be turned off through ActiveSupport,
+  # so a stand-in for it is set up in a process of its own.
+  def test_invalid_unicode_raises_in_rails_mode_without_html_escaping
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~'RUBY')
+      require 'oj'
+      module ActiveSupport
+        def self.json_encoder=(_encoder); end
+
+        module JSON
+          module Encoding
+            @escape_html_entities_in_json = false
+            @time_precision = 3
+          end
+        end
+      end
+      Oj::Rails.set_encoder
+      puts 'HTML escaping is still on' unless '"<&>"' == Oj::Rails.encode('<&>')
+      dumps = {
+        'Oj::Rails.encode' => ->(obj) { Oj::Rails.encode(obj) },
+        'rails mode'       => ->(obj) { Oj.dump(obj, :mode => :rails) }
+      }
+      bad = ["\xC0\xBC", "\xED\xA0\x80", "\xF4\x90\x80\x80", "\xF8\x88\x80\x80\x80"]
+      bad += bad.map { |str| ('x' * 15) + str + ('y' * 20) }
+      good = "\u007F\u0080\u07FF\u0800\uD7FF\uE000\uFFFF\u{10000}\u{10FFFF}"
+      dumps.each do |name, dump|
+        bad.each do |str|
+          [[str], { str => 1 }].each do |obj|
+            begin
+              dump.call(obj)
+              puts "#{name} did not raise for #{obj.inspect}"
+            rescue EncodingError
+              # expected
+            end
+          end
+        end
+        puts "#{name} changed valid text" unless dump.call([good]) == %|["#{good}"]|
+      end
+    RUBY
+
+    assert_predicate(status, :success?, err)
+    assert_equal('', out)
+  end
+
+  # The entry points that copy multi-byte characters to the output as they
+  # are and are expected to check them first.
+  def unicode_checking_dumps
+    {
+      ':unicode_xss'     => ->(obj) { Oj.dump(obj, :mode => :custom, :escape_mode => :unicode_xss) },
+      'rails mode'       => ->(obj) { Oj.dump(obj, :mode => :rails) },
+      'Oj::Rails.encode' => ->(obj) { Oj::Rails.encode(obj) },
+      'Oj.to_json'       => ->(obj) { Oj.to_json(obj) }
+    }
+  end
+
+  # Each invalid form alone, across the end of a 16 byte SIMD chunk and in
+  # the tail after one.
+  def invalid_unicode_placements
+    invalid_unicode_scalars.merge(lone_surrogates).flat_map do |name, str|
+      [
+        [name, str],
+        ["#{name} across a chunk", ('x' * 15) + str + ('y' * 20)],
+        ["#{name} in the tail", ('x' * 20) + str]
+      ]
+    end
+  end
+
+  # The first and last code point of each UTF-8 length and both sides of the
+  # surrogate range, alone, across the end of a 16 byte SIMD chunk and joined.
+  def valid_unicode_strings
+    scalars = ["\u007F", "\u0080", "\u07FF", "\u0800", "\uD7FF", "\uE000", "\uFFFF", "\u{10000}", "\u{10FFFF}"]
+    scalars + scalars.map { |str| ('x' * 15) + str + ('y' * 20) } + [scalars.join]
+  end
+
   def dump_load_dump(obj, trace=false, options={})
     options = options.merge(:indent => 2, :mode => :custom)
     json = Oj.dump(obj, options)
