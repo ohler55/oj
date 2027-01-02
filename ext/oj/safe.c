@@ -62,12 +62,36 @@ static void check_max_total_elements(safe_T safe) {
     rb_raise(max_total_elements_error_class, "Too many elements!");
 }
 
+// Called for each value at the top level. The first one is returned as it is
+// and is not counted, which is why check_max_total_elements() compares with >.
+// When there are more, all of them are returned in an Array, so each one after
+// the first is an element of that Array.
+static void check_top_value(safe_T safe) {
+    if (!safe->top_value_seen) {
+        safe->top_value_seen = true;
+        return;
+    }
+    safe->current_elements_count++;
+
+    if (safe->max_array_size_isset) {
+        // The top level values that are kept for the result. An object that
+        // was given to a block is not one of them.
+        long int number_of_items_in_result = safe->usual.vtail - safe->usual.vhead;
+
+        if (0 < number_of_items_in_result && safe->max_array_size <= number_of_items_in_result) {
+            rb_raise(max_array_size_error_class, "Too many array items!");
+        }
+    }
+    check_max_total_elements(safe);
+}
+
 static void safe_start(ojParser p) {
     safe_T safe = (safe_T)p->ctx;
 
     safe->current_hash_size      = 0;
     safe->current_array_size     = 0;
     safe->current_elements_count = 0;
+    safe->top_value_seen         = false;
 
     safe->delegated_start_func(p);
 }
@@ -75,6 +99,7 @@ static void safe_start(ojParser p) {
 static void safe_open_object_top(ojParser p) {
     safe_T safe = (safe_T)p->ctx;
 
+    check_top_value(safe);
     check_max_depth(safe, p);
 
     safe->delegated_open_object_top_func(p);
@@ -83,10 +108,19 @@ static void safe_open_object_top(ojParser p) {
 static void safe_open_array_top(ojParser p) {
     safe_T safe = (safe_T)p->ctx;
 
+    check_top_value(safe);
     check_max_depth(safe, p);
 
     safe->delegated_open_array_top_func(p);
 }
+
+DEFINE_DELEGATED_TOP_FUNCTION(add_null);
+DEFINE_DELEGATED_TOP_FUNCTION(add_true);
+DEFINE_DELEGATED_TOP_FUNCTION(add_false);
+DEFINE_DELEGATED_TOP_FUNCTION(add_int);
+DEFINE_DELEGATED_TOP_FUNCTION(add_float);
+DEFINE_DELEGATED_TOP_FUNCTION(add_big);
+DEFINE_DELEGATED_TOP_FUNCTION(add_str);
 
 static void safe_open_object(ojParser p) {
     safe_T safe = (safe_T)p->ctx;
@@ -173,6 +207,13 @@ static void wrap_funcs(ojParser p, safe_T safe) {
 
     WRAP(f, open_object, safe_open_object_top, delegated_open_object_top_func);
     WRAP(f, open_array, safe_open_array_top, delegated_open_array_top_func);
+    WRAP(f, add_null, safe_add_null_top, delegated_add_null_top_func);
+    WRAP(f, add_true, safe_add_true_top, delegated_add_true_top_func);
+    WRAP(f, add_false, safe_add_false_top, delegated_add_false_top_func);
+    WRAP(f, add_int, safe_add_int_top, delegated_add_int_top_func);
+    WRAP(f, add_float, safe_add_float_top, delegated_add_float_top_func);
+    WRAP(f, add_big, safe_add_big_top, delegated_add_big_top_func);
+    WRAP(f, add_str, safe_add_str_top, delegated_add_str_top_func);
 
     f = &p->funcs[ARRAY_FUN];
 
@@ -205,6 +246,13 @@ static VALUE safe_option(ojParser p, const char *key, VALUE value) {
 
     if (0 == strcmp("omit_null", key)) {
         return safe->omit_null ? Qtrue : Qfalse;
+    }
+    if (0 == strcmp("decimal", key)) {
+        // The usual parser reports decimal by looking at the top level
+        // add_float and add_big slots, which are wrapped as well. The usual
+        // functions are put back for the call and wrapped again below.
+        p->funcs[TOP_FUN].add_float = safe->delegated_add_float_top_func;
+        p->funcs[TOP_FUN].add_big   = safe->delegated_add_big_top_func;
     }
     rv = safe->delegated_option_func(p, key, value);
     if (0 == strcmp("omit_null=", key)) {

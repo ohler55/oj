@@ -214,6 +214,78 @@ class ParserSafeTest < Minitest::Test
     assert_raises(Oj::Parser::TotalElementsError) { parser.parse(nulls) }
   end
 
+  # Only values inside an array or an object were counted, so any number of
+  # values at the top level went around the limit. The first top level value
+  # is still not counted.
+  def test_top_level_values_count_as_elements
+    parser = Oj::Parser.safe(max_total_elements: 3)
+
+    assert_equal([1, 2, 3], parser.parse('1 2 3'))
+    assert_equal([[1], 2], parser.parse('[1] 2'))
+    ['1 2 3 4', '[] [] [] []', '{} {} {} {}', 'null true false "a"', '1 2 3 1.5', '1 2 3 12345678901234567890123',
+     '[1] [2]'].each do |json|
+      assert_raises(Oj::Parser::TotalElementsError, json) { parser.parse(json) }
+      assert_raises(Oj::Parser::TotalElementsError, json) { parser.load(StringIO.new(json)) }
+    end
+
+    out = []
+    assert_raises(Oj::Parser::TotalElementsError) { parser.parse('{} {} {} {}') { |h| out << h } }
+    assert_equal([{}, {}, {}], out)
+  end
+
+  # A single document is counted as it was before.
+  def test_single_top_level_value_is_not_counted
+    parser = Oj::Parser.safe(max_total_elements: 0, max_array_size: 0)
+
+    assert_equal(1, parser.parse('1'))
+    assert_equal('a', parser.parse('"a"'))
+    assert_nil(parser.parse('null'))
+    assert_equal([], parser.parse('[]'))
+    assert_equal({}, parser.parse('{}'))
+    assert_raises(Oj::Parser::TotalElementsError) { Oj::Parser.safe(max_total_elements: 0).parse('[1]') }
+    assert_equal([1, 2], Oj::Parser.safe(max_total_elements: 3).parse('[1, 2]'))
+  end
+
+  # More than one value at the top level is returned in an Array.
+  def test_top_level_values_are_limited_by_max_array_size
+    parser = Oj::Parser.safe(max_array_size: 2)
+
+    assert_equal([1, 2], parser.parse('1 2'))
+    assert_equal([[1, 2], { 'a' => 1 }], parser.parse('[1, 2] {"a": 1}'))
+    ['1 2 3', '[] [] []', '{} {} {}', 'null true false', '1 2 "a"', '1 2 1.5', '1 2 12345678901234567890123'].each do |json|
+      assert_raises(Oj::Parser::ArraySizeError, json) { parser.parse(json) }
+      assert_raises(Oj::Parser::ArraySizeError, json) { parser.load(StringIO.new(json)) }
+    end
+    assert_raises(Oj::Parser::ArraySizeError) { Oj::Parser.safe(max_array_size: 0).parse('1 2') }
+
+    # An object given to a block is not kept for the result.
+    out = []
+    parser.parse('{"a":1} {"a":2} {"a":3}') { |h| out << h }
+
+    assert_equal([{ 'a' => 1 }, { 'a' => 2 }, { 'a' => 3 }], out)
+  end
+
+  # decimal is reported by looking at the top level add_float and add_big
+  # slots, which are two of the slots the limits are applied through.
+  def test_top_level_limits_survive_setting_decimal
+    parser = Oj::Parser.safe(max_total_elements: 2)
+
+    assert_equal(:auto, parser.decimal)
+    assert_equal(BigDecimal, parser.parse('1.234567890123456789').class)
+
+    %i[float bigdecimal ruby auto].each do |decimal|
+      parser.decimal = decimal
+
+      assert_equal(decimal, parser.decimal)
+      assert_raises(Oj::Parser::TotalElementsError) { parser.parse('1.5 2.5 3.5') }
+      assert_raises(Oj::Parser::TotalElementsError) { parser.parse('1.5 2.5 1.234567890123456789') }
+      assert_equal(decimal, parser.decimal)
+    end
+    parser.decimal = :float
+
+    assert_equal(Float, parser.parse('1.234567890123456789').class)
+  end
+
   # omit_null is reported by looking at the add_null slot, which is one of the
   # slots the limits are applied through.
   def test_omit_null_reports_itself
