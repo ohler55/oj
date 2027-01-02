@@ -470,9 +470,16 @@ static void add_float_key(ojParser p) {
 // from p->num.dub, which has been rounded.
 static VALUE float_as_big(ojParser p) {
     char buf[64];
-    int  exp = (p->num.exp_neg ? -(int)p->num.exp : (int)p->num.exp) - (int)p->num.shift;
+    int  exp = p->num.exp_neg ? -p->num.exp : p->num.exp;
 
-    snprintf(buf, sizeof(buf), "%s%llde%d", p->num.neg ? "-" : "", (long long)p->num.fixnum, exp);
+    // The shift can be close to UINT32_MAX, so the exponent is computed in 64
+    // bits to keep it from overflowing.
+    snprintf(buf,
+             sizeof(buf),
+             "%s%llde%lld",
+             p->num.neg ? "-" : "",
+             (long long)p->num.fixnum,
+             (long long)exp - p->num.shift);
 
     return rb_funcall(rb_cObject, oj_bigdecimal_id, 1, rb_str_new2(buf));
 }
