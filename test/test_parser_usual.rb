@@ -96,6 +96,8 @@ class UsualTest < Minitest::Test
       ['{"a":"b', /quoted string not terminated/i],
       ['"\\', /quoted string not terminated/i],
       ['"\\u00', /quoted string not terminated/i],
+      ['"\\ud83d', /quoted string not terminated/i],
+      ['"\\ud83d\\', /quoted string not terminated/i],
       [['22c3'].pack('H*'), /quoted string not terminated/i],
       ['"a" "b', /quoted string not terminated/i],
       ['tru', /expected true/i],
@@ -170,6 +172,49 @@ class UsualTest < Minitest::Test
     assert_equal({ "\u{1F600}" => 1 }, parser.parse('{"\\uD83D\\uDE00":1}'))
     assert_equal("\u00e9\u{10437}", parser.parse('"\\u00e9\\uD801\\uDC37"'))
     assert_predicate(parser.parse('"\\uD83D\\uDE00"'), :valid_encoding?)
+  end
+
+  # A surrogate escape that is not half of a pair used to give a String that
+  # is not valid UTF-8.
+  def test_escaped_lone_surrogate
+    usual    = Oj::Parser.new(:usual)
+    validate = Oj::Parser.new(:validate)
+
+    [
+      '\\ud800',
+      '\\udc00',
+      '\\ud800A',
+      '\\ud800\\n',
+      '\\ud800\\u0041',
+      '\\ud800\\ud800',
+      '\\udc00\\ud800',
+      '\\udc00\\udc00',
+      '\\ud800\\ue000',
+      "\xED\xA0\xBD\\ude00",
+    ].each do |str|
+      [%(["#{str}"]), %({"#{str}":1})].each do |json|
+        e = assert_raises(EncodingError, json) { usual.parse(json) }
+        assert_match(/invalid escaped character/, e.message)
+        assert_raises(EncodingError, json) { validate.parse(json) }
+      end
+    end
+    assert_equal(["\u{1F600}"], usual.parse('["\\ud83d\\ude00"]'))
+    assert_equal(["\u{D7FF}\u{E000}"], usual.parse('["\\ud7ff\\ue000"]'))
+  end
+
+  def test_escaped_surrogate_pair_split_by_reads
+    load = lambda do |*parts|
+      reader = Object.new
+      reader.define_singleton_method(:eof?) { parts.empty? }
+      reader.define_singleton_method(:readpartial) { |_size, buf| buf.replace(parts.shift) }
+      Oj::Parser.new(:usual).load(reader)
+    end
+
+    assert_equal(["\u{1F600}"], load.call('["\\ud83d', '\\ude00"]'))
+    assert_equal(["\u{1F600}"], load.call('["\\ud8', '3d\\', 'ude', '00"]'))
+    assert_raises(EncodingError) { load.call('["\\ud83d', 'a"]') }
+    assert_raises(EncodingError) { load.call('["\\ud83d\\', 'n"]') }
+    assert_raises(EncodingError) { load.call('["\\ud83d\\u', '0041"]') }
   end
 
   def test_value_after_number_and_space
@@ -477,7 +522,7 @@ class UsualTest < Minitest::Test
     skip 'TruffleRuby aborts when a Symbol is made from a broken String' if 'truffleruby' == RUBY_ENGINE
     key = 'k' * 40
     p = Oj::Parser.new(:usual, symbol_keys: true)
-    assert_raises(EncodingError) { p.parse(%({"#{key}":1,"#{key}\\ud800":2})) }
+    assert_raises(EncodingError) { p.parse(%({"#{key}":1,"#{key}\xED\xA0\x80":2})) }
   end
 
   def test_empty
@@ -733,7 +778,7 @@ class UsualTest < Minitest::Test
     [300, 2000].each do |len|
       name = 'a' * len
       assert_equal(1, p.parse(%({"^":"Object","#{name}":1})).instance_variable_get(:"@#{name}"))
-      assert_raises(EncodingError) { p.parse(%({"^":"Object","\\ud800#{name}":1})) }
+      assert_raises(EncodingError) { p.parse(%({"^":"Object","\xED\xA0\x80#{name}":1})) }
     end
   end
 

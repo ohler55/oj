@@ -70,6 +70,8 @@ enum {
     STR_OK           = 'R',
     UTFX             = 'S',  // following bytes
     ESC_U            = 'U',
+    LOW_SLASH        = 'V',  // the slash of the low half of a surrogate pair
+    LOW_U            = 'W',  // the u of the low half of a surrogate pair
     CHAR_ERR         = '.',
     DONE             = 'X',
 };
@@ -346,6 +348,27 @@ static const char u_map[258] = "\
 ................................\
 ................................u";
 
+// A high surrogate escape must be followed by a low surrogate escape.
+static const char low_slash_map[258] = "\
+................................\
+................................\
+............................V...\
+................................\
+................................\
+................................\
+................................\
+................................h";
+
+static const char low_u_map[258] = "\
+................................\
+................................\
+................................\
+.....................W..........\
+................................\
+................................\
+................................\
+................................l";
+
 static const char utf_map[258] = "\
 ................................\
 ................................\
@@ -488,6 +511,10 @@ static void byte_error(ojParser p, byte b) {
         break;
     case 's':  // string_map
         parse_error(p, "invalid JSON character 0x%02x", b);
+        break;
+    case 'h':  // low_slash_map
+    case 'l':  // low_u_map
+        parse_error(p, "invalid escaped character");
         break;
     default: parse_error(p, "unexpected character '%c' in '%c' mode", b, p->map[256]); break;
     }
@@ -1027,25 +1054,37 @@ static void parse(ojParser p, const byte *json, size_t len, bool more) {
             p->ri    = 0;
             p->ucode = 0;
             break;
+        case LOW_SLASH: p->map = low_u_map; break;
+        case LOW_U:
+            // The high surrogate stays in ucode and ends up in the upper 16
+            // bits once the 4 hex digits of the low surrogate are read.
+            p->map = u_map;
+            p->ri  = 0;
+            break;
         case U_OK:
             p->ri++;
             p->ucode = p->ucode << 4 | (uint32_t)hex_map[*b];
             if (4 <= p->ri) {
                 byte     utf8[8];
                 Buf      buf  = (':' == p->next_map[256]) ? &p->key : &p->buf;
-                uint32_t code = p->ucode;
+                uint32_t code = p->ucode & 0x0000FFFF;
+                uint32_t hi   = p->ucode >> 16;
 
-                // A low surrogate right after a high one, which the previous
-                // escape appended on its own, completes a pair.
-                if (0xDC00 <= code && code <= 0xDFFF && 3 <= buf_len(buf)) {
-                    const byte *hi = (const byte *)buf->tail - 3;
-
-                    if (0xED == hi[0] && 0xA0 <= hi[1] && hi[1] <= 0xAF) {
-                        uint32_t c1 = ((uint32_t)(hi[1] & 0x0F) << 6) | (hi[2] & 0x3F);
-
-                        code = ((c1 << 10) | (code - 0xDC00)) + 0x00010000;
-                        buf->tail -= 3;
+                if (0 != hi) {
+                    if (code < 0xDC00 || 0xDFFF < code) {
+                        p->col = b - json - p->col;
+                        parse_error(p, "invalid escaped character");
+                        return;
                     }
+                    code = (((hi - 0xD800) << 10) | (code - 0xDC00)) + 0x00010000;
+                } else if (0xD800 <= code && code <= 0xDBFF) {
+                    // Only valid as the first half of a surrogate pair.
+                    p->map = low_slash_map;
+                    break;
+                } else if (0xDC00 <= code && code <= 0xDFFF) {
+                    p->col = b - json - p->col;
+                    parse_error(p, "invalid escaped character");
+                    return;
                 }
                 size_t ulen = unicodeToUtf8(code, utf8);
 
@@ -1557,6 +1596,8 @@ static void validate_string_is_complete(ojParser p) {
     case 's':
     case '~':
     case 'u':
+    case 'h':
+    case 'l':
     case '8': parse_error(p, "quoted string not terminated"); break;
     }
 }
