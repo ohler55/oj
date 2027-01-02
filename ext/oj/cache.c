@@ -176,6 +176,11 @@ static VALUE lockless_intern(Cache c, const char *key, size_t len) {
         }
     }
     rkey = c->form(key, len);
+    // A class lookup returns Qundef for a name that is not found. It is not
+    // cached so a class defined later is still found.
+    if (Qundef == rkey) {
+        return rkey;
+    }
     if (NULL == (b = c->reuse)) {
         b = OJ_CALLOC(1, sizeof(struct _slot));
     } else {
@@ -230,6 +235,9 @@ static VALUE locking_intern(Cache c, const char *key, size_t len) {
     // cache is locked so make sure it is unlocked for the key value creation.
     CACHE_UNLOCK(c);
     rkey = c->form(key, len);
+    if (Qundef == rkey) {
+        return rkey;
+    }
 
     // Lock again to add the new entry.
     CACHE_LOCK(c);
