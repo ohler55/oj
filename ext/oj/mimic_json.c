@@ -742,21 +742,13 @@ static VALUE mimic_recurse_proc(VALUE self, VALUE obj) {
  * Returns [_nil_|_String_] the id.
  */
 static VALUE mimic_set_create_id(VALUE self, VALUE id) {
-    if (NULL != oj_default_options.create_id) {
-        if (oj_json_class != oj_default_options.create_id) {
-            OJ_R_FREE((char *)oj_default_options.create_id);
-        }
-        oj_default_options.create_id     = NULL;
-        oj_default_options.create_id_len = 0;
-    }
     if (Qnil != id) {
-        const char *ptr = StringValueCStr(id);
-        size_t      len = RSTRING_LEN(id) + 1;
-
-        oj_default_options.create_id = OJ_R_ALLOC_N(char, len);
-        strcpy((char *)oj_default_options.create_id, ptr);
-        oj_default_options.create_id_len = len - 1;
+        StringValueCStr(id);
     }
+    // A parse or a dump in progress can be using the create_id that is
+    // replaced, so it is not freed here.
+    oj_set_default_create_id(id);
+
     return id;
 }
 

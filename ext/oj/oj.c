@@ -653,6 +653,18 @@ static VALUE keep_default_options(VALUE ignore) {
             rb_ary_push(keep, *vp);
         }
     }
+    if (RTEST(oj_default_options.create_id_keep)) {
+        rb_ary_push(keep, oj_default_options.create_id_keep);
+    }
+    if (RTEST(oj_default_options.ignore_keep)) {
+        rb_ary_push(keep, oj_default_options.ignore_keep);
+    }
+    if (RTEST(oj_default_options.only_keep)) {
+        rb_ary_push(keep, oj_default_options.only_keep);
+    }
+    if (RTEST(oj_default_options.except_keep)) {
+        rb_ary_push(keep, oj_default_options.except_keep);
+    }
     oj_rxclass_keep(&oj_default_options.str_rx, keep);
     // An instance variable of the Oj module is a reference the GC can follow on
     // every engine, unlike a C global.
@@ -670,8 +682,8 @@ static VALUE parse_default_options(VALUE opts) {
 static VALUE set_def_opts(VALUE self, VALUE opts) {
     Check_Type(opts, T_HASH);
     // A :match_string option replaces the regexps instead of adding to them so
-    // the ones the defaults are holding are freed here. A per call options
-    // struct only aliases them.
+    // the defaults let go of the ones they are holding. A call in progress can
+    // still be matching against them, so their keep object frees them later.
     if (Qnil != rb_hash_lookup(opts, match_string_sym)) {
         oj_rxclass_cleanup(&oj_default_options.str_rx);
         oj_default_options.str_rx.head = NULL;
@@ -774,6 +786,96 @@ static void validate_float_format(const char *str, size_t len) {
     }
 }
 
+// The create_id, ignore, only, and except options are held in allocated
+// buffers. A call works on a copy of oj_default_options that points at the
+// buffers of the defaults, and Ruby code that runs during the call, on the
+// same thread or on another one, is free to replace the defaults. So that the
+// call is not left with a freed buffer, each buffer belongs to a keep object
+// that frees it when it is collected. The options carry the keep objects, and
+// the options of a call are on the stack, where the GC finds them.
+typedef struct _optKeep {
+    void *buf;
+    bool  classes;  // buf is the Qnil terminated array of an :ignore option
+    bool  shared;   // made for the defaults, so calls in progress can be using buf
+} *OptKeep;
+
+// The GC can not update the classes in the buffer, so they are marked here,
+// which pins them.
+static void opt_keep_mark(void *ptr) {
+    OptKeep k = (OptKeep)ptr;
+
+    if (k->classes && NULL != k->buf) {
+        VALUE *vp;
+
+        for (vp = (VALUE *)k->buf; Qnil != *vp; vp++) {
+            rb_gc_mark(*vp);
+        }
+    }
+}
+
+static void opt_keep_free(void *ptr) {
+    OptKeep k = (OptKeep)ptr;
+
+    if (NULL != k->buf) {
+        OJ_R_FREE(k->buf);
+    }
+    xfree(ptr);
+}
+
+static const rb_data_type_t opt_keep_type = {
+    "Oj/options_keep",
+    {
+        opt_keep_mark,
+        opt_keep_free,
+        NULL,
+    },
+    0,
+    0,
+};
+
+// Returns a keep object for a buffer of copts. It is made before the buffer,
+// which the caller then sets, so that a failure here leaves nothing behind.
+static VALUE opt_keep_new(Options copts, OptKeep *kp) {
+    VALUE keep = TypedData_Make_Struct(0, struct _optKeep, &opt_keep_type, *kp);
+
+    (*kp)->shared = (&oj_default_options == copts);
+
+    return keep;
+}
+
+static OptKeep opt_keep_of(VALUE keep) {
+    return (OptKeep)RTYPEDDATA_DATA(keep);
+}
+
+// Set the create_id of copts to a copy of the String id, or to none if id is
+// nil. The buffer that is replaced is left to its keep object.
+static void set_create_id(Options copts, VALUE id) {
+    volatile VALUE keep = Qnil;
+    char          *buf  = NULL;
+    size_t         len  = 0;
+
+    if (Qnil != id) {
+        OptKeep k;
+
+        keep = opt_keep_new(copts, &k);
+        len  = RSTRING_LEN(id);
+        buf  = OJ_R_ALLOC_N(char, len + 1);
+        memcpy(buf, RSTRING_PTR(id), len);
+        buf[len] = '\0';
+        k->buf   = buf;
+        RB_GC_GUARD(id);
+    }
+    copts->create_id      = buf;
+    copts->create_id_len  = len;
+    copts->create_id_keep = keep;
+}
+
+// Used by JSON.create_id=.
+void oj_set_default_create_id(VALUE id) {
+    set_create_id(&oj_default_options, id);
+    keep_default_options(Qnil);
+}
+
 static const char *make_only_value(VALUE v) {
     switch (rb_type(v)) {
     case RUBY_T_NIL:
@@ -861,6 +963,22 @@ static const char *make_only_value(VALUE v) {
     default: rb_raise(rb_eArgError, ":only and zzz :except must be nil, symbol, string, or array."); break;
     }
     return NULL;
+}
+
+// Set the :only or the :except option of copts, which bufp and keepp point at.
+static void set_only(Options copts, VALUE v, const char **bufp, VALUE *keepp) {
+    volatile VALUE keep = Qnil;
+    const char    *buf  = NULL;
+
+    if (Qnil != v) {
+        OptKeep k;
+
+        keep   = opt_keep_new(copts, &k);
+        buf    = make_only_value(v);
+        k->buf = (void *)buf;
+    }
+    *bufp  = buf;
+    *keepp = (NULL == buf) ? Qnil : keep;
 }
 
 // Apply one key and value to copts. Returns true if the key named an option Oj
@@ -1024,27 +1142,14 @@ static bool parse_one_option(VALUE k, VALUE v, Options copts) {
             rb_raise(rb_eArgError, ":decimal_class must be BigDecimal or Float.");
         }
     } else if (create_id_sym == k) {
-        // A per call copy of the options aliases the buffer the default
-        // options own, so only the defaults may free it.
-        bool owned = (&oj_default_options == copts && NULL != copts->create_id && oj_json_class != copts->create_id);
-
         if (Qnil == v) {
-            if (owned) {
-                OJ_R_FREE((char *)copts->create_id);
-            }
-            copts->create_id     = NULL;
-            copts->create_id_len = 0;
+            set_create_id(copts, Qnil);
         } else if (T_STRING == rb_type(v)) {
             const char *str = StringValuePtr(v);
 
             len = RSTRING_LEN(v);
             if (NULL == copts->create_id || len != copts->create_id_len || 0 != strcmp(copts->create_id, str)) {
-                if (owned) {
-                    OJ_R_FREE((char *)copts->create_id);
-                }
-                copts->create_id = OJ_R_ALLOC_N(char, len + 1);
-                strcpy((char *)copts->create_id, str);
-                copts->create_id_len = len;
+                set_create_id(copts, v);
             }
         } else {
             rb_raise(rb_eArgError, ":create_id must be string.");
@@ -1173,27 +1278,31 @@ static bool parse_one_option(VALUE k, VALUE v, Options copts) {
             copts->array_class = v;
         }
     } else if (ignore_sym == k) {
-        // Only free when replacing the defaults; a per-call copy's ignore still
-        // aliases the default-owned buffer, which oj_free_call_options() frees.
-        if (&oj_default_options == copts) {
-            OJ_R_FREE(copts->ignore);
-        }
-        copts->ignore = NULL;
+        // The buffer that is replaced is left to its keep object.
+        volatile VALUE keep = Qnil;
+        VALUE         *buf  = NULL;
+
         if (Qnil != v) {
             size_t cnt;
 
             rb_check_type(v, T_ARRAY);
             cnt = RARRAY_LEN(v);
             if (0 < cnt) {
-                size_t i;
+                OptKeep k;
+                size_t  i;
 
-                copts->ignore = OJ_R_ALLOC_N(VALUE, cnt + 1);
+                keep = opt_keep_new(copts, &k);
+                buf  = OJ_R_ALLOC_N(VALUE, cnt + 1);
                 for (i = 0; i < cnt; i++) {
-                    copts->ignore[i] = RARRAY_AREF(v, i);
+                    buf[i] = RARRAY_AREF(v, i);
                 }
-                copts->ignore[i] = Qnil;
+                buf[i]     = Qnil;
+                k->buf     = buf;
+                k->classes = true;
             }
         }
+        copts->ignore      = buf;
+        copts->ignore_keep = keep;
     } else if (integer_range_sym == k) {
         if (Qnil == v) {
             return true;
@@ -1251,17 +1360,9 @@ static bool parse_one_option(VALUE k, VALUE v, Options copts) {
         strncpy(copts->float_fmt, RSTRING_PTR(v), (size_t)RSTRING_LEN(v));
         copts->float_fmt[RSTRING_LEN(v)] = '\0';
     } else if (only_sym == k) {
-        // Only free when replacing the defaults; a per-call copy's pointer still
-        // aliases the default-owned buffer, which oj_free_call_options() frees.
-        if (&oj_default_options == copts && NULL != copts->dump_opts.only) {
-            OJ_R_FREE((void *)copts->dump_opts.only);
-        }
-        copts->dump_opts.only = make_only_value(v);
+        set_only(copts, v, &copts->dump_opts.only, &copts->only_keep);
     } else if (except_sym == k) {
-        if (&oj_default_options == copts && NULL != copts->dump_opts.except) {
-            OJ_R_FREE((void *)copts->dump_opts.except);
-        }
-        copts->dump_opts.except = make_only_value(v);
+        set_only(copts, v, &copts->dump_opts.except, &copts->except_keep);
     } else {
         return false;
     }
@@ -1348,97 +1449,140 @@ void oj_parse_options(VALUE ropts, Options copts) {
     parse_options(ropts, copts, &op);
 }
 
+// Frees the buffer of a keep object now if it was made for one call. Returns
+// false if there is no keep object or if it is one of the defaults, which other
+// calls can be using and which is left to the GC.
+static bool free_call_keep(VALUE *keepp) {
+    OptKeep k;
+
+    if (!RTEST(*keepp)) {
+        return false;
+    }
+    k = opt_keep_of(*keepp);
+    if (k->shared) {
+        return false;
+    }
+    if (NULL != k->buf) {
+        OJ_R_FREE(k->buf);
+        k->buf = NULL;
+    }
+    *keepp = Qnil;
+
+    return true;
+}
+
 // Free the option buffers that oj_parse_options() allocated for a single call.
 // A per-call options struct is a copy of oj_default_options, so its create_id,
-// ignore, only, and except members initially alias the ones owned by the
-// defaults. Only free a member when it differs from the default, i.e. when it
-// was allocated for this call; the default-owned buffers must be left alone.
+// ignore, only, and except members initially alias the ones of the defaults.
+// Those are left alone. The keep object of a buffer tells the two apart, so the
+// defaults are not looked at, which may have been replaced during the call.
+//
+// This only frees the buffers early. A call that raises before it gets here
+// leaves them to their keep objects.
 void oj_free_call_options(Options copts) {
-    if (NULL != copts->create_id && oj_default_options.create_id != copts->create_id) {
-        OJ_R_FREE((char *)copts->create_id);
+    if (free_call_keep(&copts->create_id_keep)) {
         copts->create_id     = NULL;
         copts->create_id_len = 0;
     }
-    if (NULL != copts->ignore && oj_default_options.ignore != copts->ignore) {
-        OJ_R_FREE(copts->ignore);
+    if (free_call_keep(&copts->ignore_keep)) {
         copts->ignore = NULL;
     }
-    if (NULL != copts->dump_opts.only && oj_default_options.dump_opts.only != copts->dump_opts.only) {
-        OJ_R_FREE((void *)copts->dump_opts.only);
+    if (free_call_keep(&copts->only_keep)) {
         copts->dump_opts.only = NULL;
     }
-    if (NULL != copts->dump_opts.except && oj_default_options.dump_opts.except != copts->dump_opts.except) {
-        OJ_R_FREE((void *)copts->dump_opts.except);
+    if (free_call_keep(&copts->except_keep)) {
         copts->dump_opts.except = NULL;
     }
 }
 
-static char *dup_option_str(const char *str, size_t len) {
-    char *buf = OJ_R_ALLOC_N(char, len + 1);
+// Returns a buffer with the size bytes of buf that the caller owns and lets go
+// of the keep object. The buffer of a keep object made for the call is taken
+// from it instead of copied.
+static void *own_option_buf(const void *buf, size_t size, VALUE *keepp) {
+    volatile VALUE keep = *keepp;
+    OptKeep        k    = opt_keep_of(keep);
+    void          *own;
 
-    memcpy(buf, str, len);
-    buf[len] = '\0';
+    if (!k->shared && buf == k->buf) {
+        own    = k->buf;
+        k->buf = NULL;
+    } else {
+        own = OJ_R_ALLOC_N(char, size);
+        memcpy(own, buf, size);
+    }
+    *keepp = Qnil;
+    RB_GC_GUARD(keep);
 
-    return buf;
+    return own;
 }
 
-// Give an options struct private copies of the option buffers it still shares
-// with the defaults so that it owns all of them.
+// Give an options struct private copies of the option buffers that keep
+// objects own so that it owns all of them.
 //
-// An options struct that outlives the call it was created in can not rely on
-// the default-owned buffers it aliases: Oj.default_options= is free to replace
-// them at any time, which would leave the alias dangling. Call this once, in
-// the call that creates such an object and after oj_parse_options(), then free
-// the buffers with oj_options_release() when the object is collected.
+// The options of an object that outlives the call it was created in are not on
+// the stack, and not every engine calls the mark function of the object, so
+// the keep objects can not be relied on to hold the buffers for it. Call this
+// once, in the call that creates such an object and after oj_parse_options(),
+// then free the buffers with oj_options_release() when the object is collected.
+// Until this returns the GC has to find the keep objects, either because the
+// struct is on the stack or because the object is already wrapped and marks
+// its options with oj_options_mark().
 void oj_options_take_ownership(Options copts) {
     // An owner only dumps, so it lets go of a :match_string chain, either the
     // one of the defaults or one built for it, which its keep object frees.
     copts->str_rx.head = NULL;
     copts->str_rx.tail = NULL;
     copts->str_rx.keep = Qnil;
-    if (NULL != copts->create_id && oj_default_options.create_id == copts->create_id) {
-        copts->create_id = dup_option_str(copts->create_id, copts->create_id_len);
+    if (RTEST(copts->create_id_keep)) {
+        copts->create_id = own_option_buf(copts->create_id, copts->create_id_len + 1, &copts->create_id_keep);
+    } else if (oj_json_class == copts->create_id) {
+        // The static default has no keep object. It is copied as well so that
+        // an owner can free any create_id it holds.
+        char *buf = OJ_R_ALLOC_N(char, sizeof(oj_json_class));
+
+        memcpy(buf, oj_json_class, sizeof(oj_json_class));
+        copts->create_id = buf;
     }
-    if (NULL != copts->ignore && oj_default_options.ignore == copts->ignore) {
+    if (RTEST(copts->ignore_keep)) {
         VALUE *vp;
-        VALUE *buf;
         size_t cnt = 0;
 
         for (vp = copts->ignore; Qnil != *vp; vp++) {
             cnt++;
         }
-        buf = OJ_R_ALLOC_N(VALUE, cnt + 1);
-        memcpy(buf, copts->ignore, sizeof(VALUE) * (cnt + 1));
-        copts->ignore = buf;
+        copts->ignore = own_option_buf(copts->ignore, sizeof(VALUE) * (cnt + 1), &copts->ignore_keep);
     }
-    if (NULL != copts->dump_opts.only && oj_default_options.dump_opts.only == copts->dump_opts.only) {
-        copts->dump_opts.only = dup_option_str(copts->dump_opts.only, strlen(copts->dump_opts.only));
+    if (RTEST(copts->only_keep)) {
+        copts->dump_opts.only = own_option_buf(copts->dump_opts.only,
+                                               strlen(copts->dump_opts.only) + 1,
+                                               &copts->only_keep);
     }
-    if (NULL != copts->dump_opts.except && oj_default_options.dump_opts.except == copts->dump_opts.except) {
-        copts->dump_opts.except = dup_option_str(copts->dump_opts.except, strlen(copts->dump_opts.except));
+    if (RTEST(copts->except_keep)) {
+        copts->dump_opts.except = own_option_buf(copts->dump_opts.except,
+                                                 strlen(copts->dump_opts.except) + 1,
+                                                 &copts->except_keep);
     }
 }
 
-// Free the option buffers of an options struct that owns all of them, i.e. one
-// that oj_options_take_ownership() was called on. Unlike oj_free_call_options()
-// this never looks at the defaults, so it is safe to call from a GC free
-// function, where the defaults may have been replaced since the object was
-// created.
+// Free the option buffers that an options struct owns: the ones that have no
+// keep object and are not static. This never looks at the defaults or into a
+// keep object, so it is safe to call from a GC free function, also for a
+// struct that oj_options_take_ownership() was not yet called on.
 void oj_options_release(Options copts) {
-    if (NULL != copts->create_id) {
+    if (NULL != copts->create_id && !RTEST(copts->create_id_keep) && oj_json_class != copts->create_id) {
         OJ_R_FREE((char *)copts->create_id);
         copts->create_id     = NULL;
         copts->create_id_len = 0;
     }
-    if (NULL != copts->ignore) {
+    if (NULL != copts->ignore && !RTEST(copts->ignore_keep)) {
         OJ_R_FREE(copts->ignore);
         copts->ignore = NULL;
     }
-    if (NULL != copts->dump_opts.only) {
+    if (NULL != copts->dump_opts.only && !RTEST(copts->only_keep)) {
         OJ_R_FREE((void *)copts->dump_opts.only);
         copts->dump_opts.only = NULL;
     }
-    if (NULL != copts->dump_opts.except) {
+    if (NULL != copts->dump_opts.except && !RTEST(copts->except_keep)) {
         OJ_R_FREE((void *)copts->dump_opts.except);
         copts->dump_opts.except = NULL;
     }
@@ -1446,15 +1590,28 @@ void oj_options_release(Options copts) {
     // object frees.
 }
 
-// Mark the Ruby objects held by an owned options struct. A long lived object
-// such as a writer or an encoder can be the only reference to the classes in
-// the options so without this they could be collected while the owner is still
-// alive leaving the options with dangling VALUEs.
+// Mark the Ruby objects held by an options struct that is not on the stack. A
+// long lived object such as a writer or an encoder can be the only reference
+// to the classes in the options so without this they could be collected while
+// the owner is still alive leaving the options with dangling VALUEs. The keep
+// objects are marked for the defaults and for an owner that is being created.
 void oj_options_mark(Options copts) {
-    if (Qnil != copts->hash_class) {
+    if (RTEST(copts->create_id_keep)) {
+        rb_gc_mark(copts->create_id_keep);
+    }
+    if (RTEST(copts->ignore_keep)) {
+        rb_gc_mark(copts->ignore_keep);
+    }
+    if (RTEST(copts->only_keep)) {
+        rb_gc_mark(copts->only_keep);
+    }
+    if (RTEST(copts->except_keep)) {
+        rb_gc_mark(copts->except_keep);
+    }
+    if (RTEST(copts->hash_class)) {
         rb_gc_mark(copts->hash_class);
     }
-    if (Qnil != copts->array_class) {
+    if (RTEST(copts->array_class)) {
         rb_gc_mark(copts->array_class);
     }
     if (NULL != copts->ignore) {
@@ -1491,7 +1648,7 @@ void oj_parse_opt_match_string(RxClass rc, VALUE ropts) {
     if (Qnil != (v = rb_hash_lookup(ropts, match_string_sym))) {
         rb_check_type(v, T_HASH);
         // Zero out rc. Pattern are not appended but override.
-        keep = oj_rxclass_init(rc);
+        keep = oj_rxclass_init(rc, &oj_default_options.str_rx == rc);
         rb_hash_foreach(v, match_string_cb, (VALUE)rc);
         // The GC does not see the options of a writer or an encoder, so the
         // object that keeps the chain is kept alive here while the chain is built.
@@ -1860,57 +2017,22 @@ static VALUE to_json(int argc, VALUE *argv, VALUE self) {
     return oj_dump_obj_to_str(*argv, &copts, &out, argc - 1, argv + 1);
 }
 
-struct option_buffers {
-    const char *create_id;
-    VALUE      *ignore;
-    const char *only;
-    const char *except;
-};
-
 struct write_call_arg {
-    Options               copts;
-    int                   argc;
-    VALUE                *argv;
-    struct option_buffers base;
-    struct option_buffers own;
-    bool                  owned;
+    Options copts;
+    int     argc;
+    VALUE  *argv;
 };
-
-static void option_buffers_get(Options copts, struct option_buffers *bufs) {
-    bufs->create_id = copts->create_id;
-    bufs->ignore    = copts->ignore;
-    bufs->only      = copts->dump_opts.only;
-    bufs->except    = copts->dump_opts.except;
-}
 
 static void write_call_options(struct write_call_arg *arg) {
-    oj_options_take_ownership(arg->copts);
-    option_buffers_get(arg->copts, &arg->own);
-    arg->owned = true;
     if (3 == arg->argc) {
         oj_parse_options(arg->argv[2], arg->copts);
     }
 }
 
-static void free_call_buffer(const void *cur, const void *own, const void *base) {
-    if (NULL != cur && base != cur) {
-        OJ_R_FREE((void *)cur);
-    }
-    if (NULL != own && base != own && cur != own) {
-        OJ_R_FREE((void *)own);
-    }
-}
-
 static VALUE write_call_ensure(VALUE a) {
-    struct write_call_arg *arg   = (struct write_call_arg *)a;
-    Options                copts = arg->copts;
-    struct option_buffers  none  = {NULL, NULL, NULL, NULL};
-    struct option_buffers *base  = arg->owned ? &none : &arg->base;
+    struct write_call_arg *arg = (struct write_call_arg *)a;
 
-    free_call_buffer(copts->create_id, arg->own.create_id, base->create_id);
-    free_call_buffer(copts->ignore, arg->own.ignore, base->ignore);
-    free_call_buffer(copts->dump_opts.only, arg->own.only, base->only);
-    free_call_buffer(copts->dump_opts.except, arg->own.except, base->except);
+    oj_free_call_options(arg->copts);
 
     return Qnil;
 }
@@ -1941,7 +2063,6 @@ static VALUE to_file(int argc, VALUE *argv, VALUE self) {
     rb_check_arity(argc, 2, UNLIMITED_ARGUMENTS);
     StringValueCStr(*argv);
     copts = oj_default_options;
-    option_buffers_get(&copts, &arg.base);
 
     return rb_ensure(to_file_body, (VALUE)&arg, write_call_ensure, (VALUE)&arg);
 }
@@ -1970,7 +2091,6 @@ static VALUE to_stream(int argc, VALUE *argv, VALUE self) {
     struct write_call_arg arg   = {&copts, argc, argv};
 
     rb_check_arity(argc, 2, UNLIMITED_ARGUMENTS);
-    option_buffers_get(&copts, &arg.base);
 
     return rb_ensure(to_stream_body, (VALUE)&arg, write_call_ensure, (VALUE)&arg);
 }

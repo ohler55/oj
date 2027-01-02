@@ -28,6 +28,7 @@ typedef struct _rxC {
 typedef struct _rxKeep {
     VALUE ary;
     RxC   head;
+    bool  shared;  // the chain of the defaults, so calls in progress can be using it
 } *RxKeep;
 
 static void free_chain(RxC rxc) {
@@ -80,26 +81,29 @@ static void keep_value(RxClass rc, VALUE v) {
     rb_ary_push(keep_of(rc)->ary, v);
 }
 
-// Returns the object that keeps the classes and regexps of the chain.
-VALUE oj_rxclass_init(RxClass rc) {
+// Returns the object that keeps the classes and regexps of the chain. shared
+// is true for the chain of the defaults.
+VALUE oj_rxclass_init(RxClass rc, bool shared) {
     VALUE  ary = rb_obj_hide(rb_ary_new());
     RxKeep k;
 
-    *rc->err = '\0';
-    rc->head = NULL;
-    rc->tail = NULL;
-    rc->keep = TypedData_Make_Struct(0, struct _rxKeep, &keep_type, k);
-    k->ary   = ary;
+    *rc->err  = '\0';
+    rc->head  = NULL;
+    rc->tail  = NULL;
+    rc->keep  = TypedData_Make_Struct(0, struct _rxKeep, &keep_type, k);
+    k->ary    = ary;
+    k->shared = shared;
     RB_GC_GUARD(ary);
 
     return rc->keep;
 }
 
-// Frees the chain now if rc points at the chain its keep object owns. Callers
-// must not pass a copy of the defaults that aliases their chain. A copy that
-// is detached from it still has their keep object, so it frees nothing.
+// Lets go of the chain, and frees it now if it was built for one call and rc
+// points at the chain its keep object owns. The chain of the defaults is left
+// to its keep object: calls in progress alias it and can still be matching
+// against it, also after the defaults let go of it.
 void oj_rxclass_cleanup(RxClass rc) {
-    if (RTEST(rc->keep) && NULL != rc->head && keep_of(rc)->head == rc->head) {
+    if (RTEST(rc->keep) && NULL != rc->head && keep_of(rc)->head == rc->head && !keep_of(rc)->shared) {
         free_chain(rc->head);
         keep_of(rc)->head = NULL;
     }

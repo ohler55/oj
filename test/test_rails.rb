@@ -176,6 +176,35 @@ class RailsJuice < Minitest::Test
   # sees a leak.
   def test_encoder_bad_option
     assert_raises(ArgumentError) { Oj::Rails::Encoder.new(mode: :bogus) }
+    assert_raises(ArgumentError) { Oj::Rails::Encoder.new(only: ['a'], ignore: [String], mode: :bogus) }
+  end
+
+  class SetsDefaultOnly
+    def initialize(only)
+      @only = only
+    end
+
+    def as_json(*)
+      Oj.default_options = {only: @only}
+      1
+    end
+  end
+
+  # An encode works on a copy of the default options that points at the buffer
+  # of the :only default. Replacing the default during the encode freed the
+  # buffer the encode was still reading. The replacement is as large as what
+  # it replaces, as the allocator then hands out the freed memory again.
+  def test_encode_default_only_replaced_in_as_json
+    orig = Oj.default_options
+    a = 'a' * 40
+    b = 'b' * 40
+    c = 'c' * 40
+    Oj.default_options = {only: [a, b]}
+    json = Oj::Rails.encode({a => SetsDefaultOnly.new([a, c]), b => 2, c => 3})
+
+    assert_equal(%|{"#{a}":1,"#{b}":2}|, json)
+  ensure
+    Oj.default_options = orig
   end
 
   # An encode in progress uses the options, so initialize can not replace them.
