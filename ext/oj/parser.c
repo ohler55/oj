@@ -1596,6 +1596,8 @@ static void validate_string_is_complete(ojParser p) {
     case 's':
     case '~':
     case 'u':
+    case 'h':
+    case 'l':
     case '8': parse_error(p, "quoted string not terminated"); break;
     }
 }

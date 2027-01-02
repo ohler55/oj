@@ -96,6 +96,8 @@ class UsualTest < Minitest::Test
       ['{"a":"b', /quoted string not terminated/i],
       ['"\\', /quoted string not terminated/i],
       ['"\\u00', /quoted string not terminated/i],
+      ['"\\ud83d', /quoted string not terminated/i],
+      ['"\\ud83d\\', /quoted string not terminated/i],
       [['22c3'].pack('H*'), /quoted string not terminated/i],
       ['"a" "b', /quoted string not terminated/i],
       ['tru', /expected true/i],
@@ -186,6 +188,8 @@ class UsualTest < Minitest::Test
       '\\ud800\\u0041',
       '\\ud800\\ud800',
       '\\udc00\\ud800',
+      '\\udc00\\udc00',
+      '\\ud800\\ue000',
       "\xED\xA0\xBD\\ude00",
     ].each do |str|
       [%(["#{str}"]), %({"#{str}":1})].each do |json|
@@ -195,6 +199,7 @@ class UsualTest < Minitest::Test
       end
     end
     assert_equal(["\u{1F600}"], usual.parse('["\\ud83d\\ude00"]'))
+    assert_equal(["\u{D7FF}\u{E000}"], usual.parse('["\\ud7ff\\ue000"]'))
   end
 
   def test_escaped_surrogate_pair_split_by_reads
