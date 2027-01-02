@@ -52,6 +52,10 @@ void oj_reader_init(Reader reader, VALUE io, int fd, bool to_s) {
         reader->read_func = read_from_fd;
         reader->fd        = fd;
     } else if (rb_cString == io_class) {
+        // The String is read in place while callbacks run Ruby code. Read
+        // from a frozen copy, which shares the bytes of a long String, so
+        // that code can not change the bytes being read.
+        io                = rb_str_new_frozen(io);
         reader->read_func = 0;
         reader->in_str    = StringValuePtr(io);
         reader->in_val    = io;
@@ -61,6 +65,8 @@ void oj_reader_init(Reader reader, VALUE io, int fd, bool to_s) {
     } else if (oj_stringio_class == io_class) {
         VALUE s = rb_funcall2(io, oj_string_id, 0, 0);
 
+        StringValue(s);
+        s                 = rb_str_new_frozen(s);
         reader->read_func = 0;
         reader->in_str    = StringValuePtr(s);
         reader->in_val    = s;
@@ -79,7 +85,7 @@ void oj_reader_init(Reader reader, VALUE io, int fd, bool to_s) {
         reader->read_func = read_from_io;
         reader->io        = io;
     } else if (to_s) {
-        volatile VALUE rstr = oj_safe_string_convert(io);
+        volatile VALUE rstr = rb_str_new_frozen(oj_safe_string_convert(io));
 
         reader->read_func = 0;
         reader->in_str    = StringValuePtr(rstr);

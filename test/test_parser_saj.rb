@@ -254,6 +254,25 @@ class ParserSajTest < Minitest::Test
     end
   end
 
+  # The handler is called while the read buffer is being parsed. A reader
+  # that kept the buffer must not be able to change it until that is done.
+  def test_load_buffer_locked_during_callbacks
+    json = "[#{Array.new(50) { %("#{'a' * 100}") }.join(',')}]"
+    buf = nil
+    reader = Object.new
+    reader.define_singleton_method(:eof?) { !buf.nil? }
+    reader.define_singleton_method(:readpartial) { |_size, b| (buf = b).replace(json) }
+    handler = Object.new
+    handler.define_singleton_method(:add_value) { |_value, _key| buf.clear }
+    p = Oj::Parser.new(:saj)
+    p.handler = handler
+    e = assert_raises(RuntimeError) { p.load(reader) }
+    assert_match(/locked/, e.message)
+    # The buffer is unlocked again once the parse has ended.
+    buf.clear
+    assert_empty(buf)
+  end
+
   def test_full
     handler = AllSaj.new()
     Oj.saj_parse(handler, $json)

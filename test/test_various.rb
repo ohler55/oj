@@ -382,6 +382,50 @@ class Juice < Minitest::Test
     assert_raises(Oj::ParseError) { Oj.load(json) }
   end
 
+  # The input String is read in place while the block runs. It must not
+  # change until the parse is done.
+  def test_input_locked_during_callback
+    json = %|["#{'x' * 200}"] ["#{'y' * 200}"]|
+    e = assert_raises(RuntimeError) { Oj.load(json, :mode => :strict) { |_x| json.replace('z') } }
+    assert_match(/locked/, e.message)
+    # However the parse ends, the String can be changed again after it.
+    json << ' '
+    Oj.load(json, :mode => :strict) { |_x| break }
+    json << ' '
+    catch(:done) { Oj.load(json, :mode => :strict) { |_x| throw :done } }
+    json << ' '
+    results = []
+    Oj.load(json, :mode => :strict) { |x| results << x }
+    assert_equal([['x' * 200], ['y' * 200]], results)
+  end
+
+  # A String that is already locked by one parse can still be parsed.
+  def test_nested_load_of_the_same_string
+    json = %|[1] [2]|
+    results = []
+    Oj.load(json, :mode => :strict) { |x| Oj.load(json, :mode => :strict) { |y| results << [x, y] } }
+    assert_equal([[[1], [1]], [[1], [2]], [[2], [1]], [[2], [2]]], results)
+    json << ' '
+    assert_equal('[1] [2] ', json)
+  end
+
+  # A StringIO is read from a private copy of its String.
+  def test_io_string_changed_during_callback
+    json = %|["#{'x' * 400}"] | * 2
+    size = json.bytesize
+    input = StringIO.new(json)
+    results = []
+    junk = nil
+    Oj.load(input, :mode => :strict) do |x|
+      results << x
+      input.string.replace('z')
+      # Reuse the memory the String let go of.
+      junk = Array.new(100) { 'A' * size }
+    end
+    assert_equal([['x' * 400], ['x' * 400]], results)
+    assert_equal(100, junk.size)
+  end
+
   # encoding tests
   def test_does_not_escape_entities_by_default
     Oj.default_options = { :escape_mode => :ascii } # set in mimic mode
