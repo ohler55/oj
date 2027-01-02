@@ -218,6 +218,18 @@ class ObjectJuice < Minitest::Test
     end
   end # Raw
 
+  class RawOddName
+    def initialize(j)
+      @json = j
+    end
+
+    define_method(:'to"json') { @json }
+
+    def self.create(h)
+      h
+    end
+  end # RawOddName
+
   module Ichi
     module Ni
       def self.direct(h)
@@ -1295,6 +1307,15 @@ class ObjectJuice < Minitest::Test
     assert_equal(obj.values, loaded.values)
   end
 
+  def test_json_struct_class_name_is_escaped
+    skip 'needs Module#set_temporary_name' unless Class.method_defined?(:set_temporary_name)
+
+    clas = Struct.new(:a)
+    clas.set_temporary_name('fake"],"x":["y')
+    json = Oj.dump(clas.new(1), :mode => :object)
+    assert_equal({ '^u' => ['fake"],"x":["y', 1] }, Oj.load(json, :mode => :strict))
+  end
+
   def test_json_non_str_hash
     obj = { 59 => 'young', false => true }
     dump_and_load(obj, false)
@@ -2038,6 +2059,16 @@ class ObjectJuice < Minitest::Test
     assert_equal(%|{"^O":"ObjectJuice::Raw","to_json":{"a":1}}|, json)
     h = Oj.load(json, :mode => :object)
     assert_equal({'a' => 1}, h)
+  end
+
+  def test_odd_raw_name_is_escaped
+    Oj.register_odd_raw(RawOddName, RawOddName, :create, :'to"json')
+    obj = RawOddName.new(%|{"a":1}|)
+    assert_equal({ '^O' => 'ObjectJuice::RawOddName', 'to"json' => { 'a' => 1 } },
+                 Oj.load(Oj.dump(obj, :mode => :object), :mode => :strict))
+    assert_equal({ 'to"json' => { 'a' => 1 } }, Oj.load(Oj.dump(obj, :mode => :custom), :mode => :strict))
+    json = Oj.dump(obj, :mode => :custom, :create_additions => true, :create_id => 'x"y')
+    assert_equal({ 'x"y' => 'ObjectJuice::RawOddName', 'to"json' => { 'a' => 1 } }, Oj.load(json, :mode => :strict))
   end
 
   def test_odd_raw_without_a_dump_method

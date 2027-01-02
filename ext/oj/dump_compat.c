@@ -31,9 +31,8 @@ static void dump_obj_classname(VALUE clas, int depth, Out out) {
     assure_size(out, size);
     *out->cur++ = '{';
     fill_indent(out, d2);
-    *out->cur++ = '"';
-    APPEND_CHARS(out->cur, out->opts->create_id, out->opts->create_id_len);
-    *out->cur++ = '"';
+    oj_dump_cstr(out->opts->create_id, out->opts->create_id_len, 0, 0, out);
+    assure_size(out, sep_len);
     if (0 < out->opts->dump_opts.before_size) {
         APPEND_CHARS(out->cur, out->opts->dump_opts.before_sep, out->opts->dump_opts.before_size);
     }
@@ -41,10 +40,8 @@ static void dump_obj_classname(VALUE clas, int depth, Out out) {
     if (0 < out->opts->dump_opts.after_size) {
         APPEND_CHARS(out->cur, out->opts->dump_opts.after_sep, out->opts->dump_opts.after_size);
     }
-    *out->cur++ = '"';
-    APPEND_CHARS(out->cur, classname, len);
+    oj_dump_cstr(classname, len, 0, 0, out);
     RB_GC_GUARD(name);
-    *out->cur++ = '"';
 }
 
 static void dump_values_array(VALUE *values, int depth, Out out) {

@@ -476,9 +476,9 @@ static void dump_odd(VALUE obj, Odd odd, VALUE clas, int depth, Out out) {
             size = len + d2 * out->indent + nlen + 10;
             assure_size(out, size);
             fill_indent(out, d2);
-            *out->cur++ = '"';
-            APPEND_CHARS(out->cur, name, nlen);
-            APPEND_CHARS(out->cur, "\":", 2);
+            oj_dump_cstr(name, nlen, 0, 0, out);
+            assure_size(out, len + 2);
+            *out->cur++ = ':';
             APPEND_CHARS(out->cur, RSTRING_PTR(v), len);
             *out->cur = '\0';
             RB_GC_GUARD(v);
@@ -804,11 +804,10 @@ static void dump_struct(VALUE obj, int depth, Out out, bool as_ok) {
         *out->cur++ = ']';
     } else {
         fill_indent(out, d3);
-        *out->cur++ = '"';
-        APPEND_CHARS(out->cur, class_name, len);
-        *out->cur++ = '"';
+        oj_dump_cstr(class_name, len, 0, 0, out);
     }
     RB_GC_GUARD(cname);
+    assure_size(out, 1);
     *out->cur++ = ',';
     size        = d3 * out->indent + 2;
 #ifdef RSTRUCT_LEN

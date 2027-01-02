@@ -1158,6 +1158,31 @@ class CompatJuice < Minitest::Test
     assert_equal('my_class', Oj.default_options[:create_id])
   end
 
+  # The create_id is written as a JSON string so it gets the escaping a Hash
+  # key does.
+  def test_create_id_is_escaped
+    Oj.add_to_json(Range, Rational)
+
+    assert_equal({ 'a"b' => 'Range', 'a' => [1, 2, false] },
+                 Oj.load(Oj.dump(1..2, :mode => :compat, :create_id => 'a"b'), :mode => :strict))
+    assert_equal({ 'a"b' => 'Rational', 'n' => 1, 'd' => 2 },
+                 Oj.load(Oj.dump(Rational(1, 2), :mode => :compat, :create_id => 'a"b'), :mode => :strict))
+  ensure
+    Oj.remove_to_json(Range, Rational)
+  end
+
+  def test_class_name_is_escaped
+    skip 'needs Module#set_temporary_name' unless Class.method_defined?(:set_temporary_name)
+
+    Oj.add_to_json(Struct)
+    clas = Struct.new(:a, :b)
+    clas.set_temporary_name('fake","x":"y')
+    assert_equal({ 'json_class' => 'fake","x":"y', 'v' => [1, 2] },
+                 Oj.load(Oj.dump(clas.new(1, 2), :mode => :compat), :mode => :strict))
+  ensure
+    Oj.remove_to_json(Struct)
+  end
+
   def test_to_json_raising_in_to_json
     assert_raises(ArgumentError) { Oj.to_json(['x' * 5000, RaisesInToJson.new]) }
   end

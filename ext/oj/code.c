@@ -150,9 +150,8 @@ void oj_code_attrs(VALUE obj, Attr attrs, int depth, Out out, bool with_class) {
 
     if (with_class) {
         fill_indent(out, d2);
-        *out->cur++ = '"';
-        APPEND_CHARS(out->cur, out->opts->create_id, out->opts->create_id_len);
-        *out->cur++ = '"';
+        oj_dump_cstr(out->opts->create_id, out->opts->create_id_len, 0, 0, out);
+        assure_size(out, sep_len);
         if (0 < out->opts->dump_opts.before_size) {
             APPEND_CHARS(out->cur, out->opts->dump_opts.before_sep, out->opts->dump_opts.before_size);
         }
@@ -160,11 +159,9 @@ void oj_code_attrs(VALUE obj, Attr attrs, int depth, Out out, bool with_class) {
         if (0 < out->opts->dump_opts.after_size) {
             APPEND_CHARS(out->cur, out->opts->dump_opts.after_sep, out->opts->dump_opts.after_size);
         }
-        *out->cur++ = '"';
-        APPEND_CHARS(out->cur, classname, len);
+        oj_dump_cstr(classname, len, 0, 0, out);
         RB_GC_GUARD(name);
-        *out->cur++ = '"';
-        no_comma    = false;
+        no_comma = false;
     }
     size = d3 * out->indent + 2;
     for (; NULL != attrs->name; attrs++) {
