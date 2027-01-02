@@ -225,6 +225,18 @@ class SajTest < Minitest::Test
     assert_match(%r{invalid format, extra characters at line 1, column 6 \[(?:[A-Za-z]:/)?(?:[a-z.]+/)*saj\.c:\d+\]}, message)
   end
 
+  # The message handed to error is built in a 128 byte buffer and ends with
+  # the path saj.c was compiled from. It has to be cut to fit when that path
+  # is long. This is the longest of the messages.
+  def test_error_message_fits_its_buffer
+    handler = AllSaj.new()
+    assert_raises(Oj::ParseError) { Oj.saj_parse(handler, %|{"a":1 x|) }
+    type, message, line, column = handler.calls.last
+    assert_equal([:error, 1, 8], [type, line, column])
+    assert_operator(message.bytesize, :<, 128)
+    assert_equal('invalid format, expected , or } while in an object at line 1, column 8 [', message[0, 72])
+  end
+
   # A line comment may end on the last byte of the document. Scanning it must
   # stop on the null terminator instead of reading the byte after the buffer.
   def test_comment_at_end
