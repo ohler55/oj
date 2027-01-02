@@ -17,9 +17,7 @@ static void stream_writer_free(void *ptr) {
         return;
     }
     sw = (StreamWriter)ptr;
-    if (NULL != sw->sw.out.circ_cache) {
-        oj_cache8_delete(sw->sw.out.circ_cache);
-    }
+    // The circular cache is freed by its keep object.
     oj_options_release(&sw->sw.opts);
     OJ_R_FREE(sw->sw.out.buf);
     OJ_R_FREE(sw->sw.types);
@@ -32,6 +30,7 @@ static void stream_writer_mark(void *ptr) {
 
         oj_options_mark(&sw->sw.opts);
         rb_gc_mark(sw->sw.out.to_json_class);
+        rb_gc_mark(sw->sw.out.circ_keep);
         // The writer can be the only reference to the stream as in
         // Oj::StreamWriter.new(StringIO.new) so it must be marked.
         if (Qnil != sw->stream) {

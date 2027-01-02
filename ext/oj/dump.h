@@ -43,6 +43,8 @@ extern void oj_out_init(Out out);
 extern void oj_out_free(Out out);
 
 extern void oj_grow_out(Out out, size_t len);
+extern void oj_circ_cache_new(Out out);
+extern void oj_circ_cache_delete(Out out);
 extern long oj_check_circular(VALUE obj, Out out);
 
 extern void oj_dump_strict_val(VALUE obj, int depth, Out out);

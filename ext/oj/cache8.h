@@ -13,6 +13,7 @@ typedef uint64_t        sid_t;
 
 extern void oj_cache8_new(Cache8 *cache);
 extern void oj_cache8_delete(Cache8 cache);
+extern void oj_cache8_mark(Cache8 cache);
 
 extern slot_t oj_cache8_get(Cache8 cache, sid_t key, slot_t **slot);
 

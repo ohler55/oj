@@ -294,6 +294,25 @@ class ObjectJuice < Minitest::Test
 
   end # OddFailedReg
 
+  class OddTemp
+
+    attr_reader :n
+
+    def initialize(n)
+      @n = n
+    end
+
+    # Returns a new Array on each call.
+    def parts
+      [@n, [@n]]
+    end
+
+    def self.create(parts)
+      new(parts[0])
+    end
+
+  end # OddTemp
+
   def setup
     @default_options = Oj.default_options
   end
@@ -1607,6 +1626,22 @@ class ObjectJuice < Minitest::Test
       end
       assert_equal(['first'] * 10, obj['b'].map(&:y))
     end
+  end
+
+  # Nothing else refers to the value an odd class attribute returns once it is
+  # written. It has to be kept alive until the dump ends or the next one can
+  # get the same address and be written as a reference to the first.
+  def test_circular_odd_temporaries
+    Oj.register_odd(OddTemp, OddTemp, :create, :parts)
+    odds = Array.new(5) { |i| OddTemp.new(i) }
+    GC.stress = true
+    begin
+      json = Oj.dump(odds, :mode => :object, :circular => true)
+    ensure
+      GC.stress = false
+    end
+    refute_includes(json, '^r')
+    assert_equal((0...5).to_a, Oj.load(json, :mode => :object, :circular => true).map(&:n))
   end
 
   def test_circular
