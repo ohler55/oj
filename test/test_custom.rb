@@ -1067,6 +1067,33 @@ class CustomJuice < Minitest::Test
     assert_equal(%({"begin":1,"end":7,"excl":false}), Oj.dump(RangeSub.new(1, 7), :mode => :custom))
   end
 
+  # The create_id and the class name are written as JSON strings so they get
+  # the escaping a Hash key and a String value do.
+  def test_create_id_is_escaped
+    opts = { :mode => :custom, :create_additions => true, :create_id => 'a"b' }
+
+    assert_equal({ 'a"b' => 'CustomJuice::Nest', 'v' => 1 }, Oj.load(Oj.dump(Nest.new(1), opts), :mode => :strict))
+    assert_equal({ 'a"b' => 'Rational', 'numerator' => 1, 'denominator' => 2 },
+                 Oj.load(Oj.dump(Rational(1, 2), opts), :mode => :strict))
+
+    # An escaped create_id is longer than the create_id and has to fit as well.
+    long = "\"\n" * 3000
+    [{}, { :indent => 2 }, { :space => ' ' * 15, :space_before => ' ' * 15 }].each do |fmt|
+      json = Oj.dump([Nest.new(1), Rational(1, 2)], opts.merge(fmt).merge(:create_id => long))
+      assert_equal([{ long => 'CustomJuice::Nest', 'v' => 1 }, { long => 'Rational', 'numerator' => 1, 'denominator' => 2 }],
+                   Oj.load(json, :mode => :strict), fmt.inspect)
+    end
+  end
+
+  def test_class_name_is_escaped
+    skip 'needs Module#set_temporary_name' unless Class.method_defined?(:set_temporary_name)
+
+    clas = Class.new(Nest)
+    clas.set_temporary_name('fake","x":"y')
+    json = Oj.dump(clas.new(1), :mode => :custom, :create_additions => true, :create_id => '^o')
+    assert_equal({ '^o' => 'fake","x":"y', 'v' => 1 }, Oj.load(json, :mode => :strict))
+  end
+
   def test_nested_arrays_with_string_indent
     deep = 1
     pair = 1

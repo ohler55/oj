@@ -427,9 +427,8 @@ static void dump_odd(VALUE obj, Odd odd, VALUE clas, int depth, Out out) {
         size = d2 * out->indent + 10 + clen + out->opts->create_id_len + sep_len;
         assure_size(out, size);
         fill_indent(out, d2);
-        *out->cur++ = '"';
-        APPEND_CHARS(out->cur, out->opts->create_id, out->opts->create_id_len);
-        *out->cur++ = '"';
+        oj_dump_cstr(out->opts->create_id, out->opts->create_id_len, 0, 0, out);
+        assure_size(out, sep_len);
         if (0 < out->opts->dump_opts.before_size) {
             APPEND_CHARS(out->cur, out->opts->dump_opts.before_sep, out->opts->dump_opts.before_size);
         }
@@ -437,10 +436,9 @@ static void dump_odd(VALUE obj, Odd odd, VALUE clas, int depth, Out out) {
         if (0 < out->opts->dump_opts.after_size) {
             APPEND_CHARS(out->cur, out->opts->dump_opts.after_sep, out->opts->dump_opts.after_size);
         }
-        *out->cur++ = '"';
-        APPEND_CHARS(out->cur, classname, clen);
+        oj_dump_cstr(classname, clen, 0, 0, out);
         RB_GC_GUARD(cname);
-        APPEND_CHARS(out->cur, "\",", 2);
+        *out->cur++ = ',';
     }
     if (odd->raw) {
         v = rb_funcall(obj, *odd->attrs, 0);
@@ -454,9 +452,9 @@ static void dump_odd(VALUE obj, Odd odd, VALUE clas, int depth, Out out) {
             size = len + d2 * out->indent + nlen + 10;
             assure_size(out, size);
             fill_indent(out, d2);
-            *out->cur++ = '"';
-            APPEND_CHARS(out->cur, name, nlen);
-            APPEND_CHARS(out->cur, "\":", 2);
+            oj_dump_cstr(name, nlen, 0, 0, out);
+            assure_size(out, len + 2);
+            *out->cur++ = ':';
             APPEND_CHARS(out->cur, RSTRING_PTR(v), len);
             *out->cur = '\0';
             RB_GC_GUARD(v);
@@ -631,9 +629,8 @@ static void dump_obj_attrs(VALUE obj, VALUE clas, slot_t id, int depth, Out out)
         size = d2 * out->indent + 10 + len + out->opts->create_id_len + sep_len;
         assure_size(out, size);
         fill_indent(out, d2);
-        *out->cur++ = '"';
-        APPEND_CHARS(out->cur, out->opts->create_id, out->opts->create_id_len);
-        *out->cur++ = '"';
+        oj_dump_cstr(out->opts->create_id, out->opts->create_id_len, 0, 0, out);
+        assure_size(out, sep_len);
         if (0 < out->opts->dump_opts.before_size) {
             APPEND_CHARS(out->cur, out->opts->dump_opts.before_sep, out->opts->dump_opts.before_size);
         }
@@ -641,10 +638,8 @@ static void dump_obj_attrs(VALUE obj, VALUE clas, slot_t id, int depth, Out out)
         if (0 < out->opts->dump_opts.after_size) {
             APPEND_CHARS(out->cur, out->opts->dump_opts.after_sep, out->opts->dump_opts.after_size);
         }
-        *out->cur++ = '"';
-        APPEND_CHARS(out->cur, classname, len);
+        oj_dump_cstr(classname, len, 0, 0, out);
         RB_GC_GUARD(cname);
-        *out->cur++   = '"';
         class_written = true;
     }
     cnt = (int)rb_ivar_count(obj);
