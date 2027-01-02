@@ -30,6 +30,15 @@
         safe->delegated_##function_name##_func(p); \
     }
 
+#define DEFINE_DELEGATED_TOP_FUNCTION(function_name)     \
+    static void safe_##function_name##_top(ojParser p) { \
+        safe_T safe = (safe_T)p->ctx;                    \
+                                                         \
+        check_top_value(safe);                           \
+                                                         \
+        safe->delegated_##function_name##_top_func(p);   \
+    }
+
 #define DEFINE_DELEGATED_OBJECT_FUNCTION(function_name)  \
     static void safe_##function_name##_key(ojParser p) { \
         safe_T safe = (safe_T)p->ctx;                    \
@@ -60,6 +69,9 @@ typedef struct _safe_S {
     long int current_array_size;
     long int current_elements_count;
 
+    // Set once the first top level value of a parse has been seen.
+    bool top_value_seen;
+
     // omit_null is kept here because the usual parser reports it by looking at
     // the add_null slot, which is one of the slots wrapped below.
     bool omit_null;
@@ -70,6 +82,13 @@ typedef struct _safe_S {
     // Top-level functions
     void (*delegated_open_object_top_func)(struct _ojParser *p);
     void (*delegated_open_array_top_func)(struct _ojParser *p);
+    void (*delegated_add_null_top_func)(struct _ojParser *p);
+    void (*delegated_add_true_top_func)(struct _ojParser *p);
+    void (*delegated_add_false_top_func)(struct _ojParser *p);
+    void (*delegated_add_int_top_func)(struct _ojParser *p);
+    void (*delegated_add_float_top_func)(struct _ojParser *p);
+    void (*delegated_add_big_top_func)(struct _ojParser *p);
+    void (*delegated_add_str_top_func)(struct _ojParser *p);
 
     // Array functions
     void (*delegated_open_object_func)(struct _ojParser *p);
