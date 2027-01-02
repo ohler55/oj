@@ -97,6 +97,16 @@ class DocTest < Minitest::Test
     end
   end
 
+  # An integer too large for the fast path is read from its digits. The fast
+  # path kept adding digits and overflowed before the result was dropped.
+  def test_big_integers
+    [(2**54) - 1, 2**54, (2**63) - 1, 2**63, 2**64, 10**19, 10**60].each do |n|
+      assert_equal([n, -n, n], Oj::Doc.open("[#{n},-#{n},+#{n}]") { |doc| doc.fetch })
+      assert_equal(n, Oj::Doc.open(n.to_s) { |doc| doc.fetch })
+      assert_equal(n.to_s, Oj::Doc.open(n.to_s) { |doc| doc.dump })
+    end
+  end
+
   def test_float
     json = %{12345.6789}
     Oj::Doc.open(json) do |doc|
@@ -412,6 +422,33 @@ class DocTest < Minitest::Test
       ].each do |path, val|
         assert_equal(val, doc.exists?(path), "failed for #{path.inspect}")
       end
+    end
+  end
+
+  # An array index in a path wrapped when it did not fit in an int, so
+  # /4294967298 gave the second element. It is past the end of the array like
+  # any other index that is too large.
+  def test_array_index_too_large
+    Oj::Doc.open('[[1],[2],[3]]') do |doc|
+      ['999', '4294967297', '4294967298', '18446744073709551618', '9' * 30, '9' * 300].each do |index|
+        path = "/#{index}"
+
+        assert_nil(doc.fetch(path), path)
+        assert_equal(:default, doc.fetch(path, :default), path)
+        assert_nil(doc.fetch("#{path}/1"), path)
+        refute(doc.exists?(path), path)
+        assert_nil(doc.type(path), path)
+        assert_nil(doc.dump(path), path)
+        assert_raises(ArgumentError, path) { doc.move(path) }
+        assert_raises(ArgumentError, path) { doc.move("#{path}/1") }
+        assert_equal('/', doc.where, path)
+        assert_nil(doc.local_key, path)
+        doc.each_child(path) { |_d| flunk("no child expected for #{path}") }
+        doc.each_leaf(path) { |_d| flunk("no leaf expected for #{path}") }
+        doc.each_value(path) { |_v| flunk("no value expected for #{path}") }
+      end
+      assert_equal([3], doc.fetch('/3'))
+      assert_equal(3, doc.fetch('/0000000000000000000000000000003/1'))
     end
   end
 

@@ -304,6 +304,11 @@ static void leaf_fixnum_value(Leaf leaf) {
         s++;
     }
     for (; '0' <= *s && *s <= '9'; s++) {
+        if (big) {
+            // n is not used for a big number, the rest of the digits would
+            // only overflow it.
+            continue;
+        }
         n = n * 10 + (*s - '0');
         if (NUM_MAX <= n) {
             big = 1;
@@ -979,6 +984,25 @@ static bool key_match(const char *pat, size_t plen, const char *key, size_t klen
     return key == kend;
 }
 
+// Reads the array index at the start of a path. An index that does not fit in
+// a size_t is read as SIZE_MAX, which is past the end of any array.
+static const char *read_index(const char *path, const char *end, size_t *index) {
+    size_t i = 0;
+
+    for (; path < end && '0' <= *path && *path <= '9'; path++) {
+        size_t d = (size_t)(*path - '0');
+
+        if ((SIZE_MAX - d) / 10 < i) {
+            i = SIZE_MAX;
+        } else {
+            i = i * 10 + d;
+        }
+    }
+    *index = i;
+
+    return path;
+}
+
 static Leaf get_leaf(Leaf *stack, Leaf *lp, const char *path, const char *end) {
     Leaf leaf = *lp;
 
@@ -1009,11 +1033,9 @@ static Leaf get_leaf(Leaf *stack, Leaf *lp, const char *path, const char *end) {
 
             leaf = NULL;
             if (T_ARRAY == type) {
-                int cnt = 0;
+                size_t cnt;
 
-                for (; path < end && '0' <= *path && *path <= '9'; path++) {
-                    cnt = cnt * 10 + (*path - '0');
-                }
+                path = read_index(path, end, &cnt);
                 if (path < end && '/' == *path) {
                     path++;
                 }
@@ -1125,11 +1147,9 @@ static int move_step(Doc doc, const char *path, const char *end, int loc) {
             Leaf e     = first;
 
             if (T_ARRAY == leaf->rtype) {
-                int cnt = 0;
+                size_t cnt;
 
-                for (; path < end && '0' <= *path && *path <= '9'; path++) {
-                    cnt = cnt * 10 + (*path - '0');
-                }
+                path = read_index(path, end, &cnt);
                 if (path < end && '/' == *path) {
                     path++;
                 } else if (path < end) {
