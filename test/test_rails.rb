@@ -489,13 +489,14 @@ class RailsJuice < Minitest::Test
         ActiveSupport::JSON::Encoding.time_precision = precision
         puts Oj::Rails.encode(times)
       end
+      puts Oj.default_options[:second_precision]
     RUBY
 
     assert_predicate(status, :success?, err)
     none = %(["2023-11-14T22:13:20Z","2023-11-14T23:13:20+01:00"]\n)
     nine = %(["2023-11-14T22:13:20.123456789Z","2023-11-14T23:13:20.123456789+01:00"]\n)
     three = %(["2023-11-14T22:13:20.123Z","2023-11-14T23:13:20.123+01:00"]\n)
-    assert_equal((none * 4) + three + (nine * 3), out)
+    assert_equal("#{none * 4}#{three}#{nine * 3}9\n", out)
   end
 
   # The minutes of the zone are what is left of utc_offset after the hours, on
