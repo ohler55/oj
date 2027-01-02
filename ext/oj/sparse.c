@@ -518,9 +518,9 @@ static void read_num(ParseInfo pi) {
                     }
                 }
                 // The fast conversion uses ni.num and ni.div so it can not be
-                // used. Convert from the string instead.
+                // used. Convert from the string as :float does.
                 if (FastDec == ni.bigdec_load) {
-                    ni.big = true;
+                    ni.bigdec_load = FloatDec;
                 }
             }
             if (DEC_MAX < dec_cnt) {

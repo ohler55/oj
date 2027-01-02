@@ -107,7 +107,7 @@ class StrictJuice < Minitest::Test
   # A fraction with more digits than fit in an int64_t used to overflow and
   # give a wrong value with the :fast option.
   def test_float_parse_fast_long_fraction
-    ['0.' + ('1234567890' * 4), "1.#{'0' * 70}1", '-12.5000000000000000000000001e3'].each do |json|
+    ['0.' + ('1234567890' * 4), "1.#{'0' * 70}1", '-12.5000000000000000000000001e3', "0.#{'0' * 18}1"].each do |json|
       assert_equal(json.to_f, Oj.load(json, mode: :strict, bigdecimal_load: :fast), json)
       assert_equal(json.to_f, Oj.load(StringIO.new(json), mode: :strict, bigdecimal_load: :fast), json)
     end

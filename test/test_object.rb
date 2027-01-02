@@ -862,6 +862,16 @@ class ObjectJuice < Minitest::Test
     assert_equal(t.utc_offset, loaded.utc_offset)
   end
 
+  # The seconds of a Time are taken from the digits read for the number, so
+  # the last digit must be kept when the value still fits in an int64_t.
+  def test_time_max_seconds
+    skip 'TruffleRuby does not support a Time this large' if 'truffleruby' == RUBY_ENGINE
+
+    [(2**63) - 1, -(2**63) + 1].each do |sec|
+      assert_equal(sec, Oj.load(%|{"^t":#{sec}.000000000}|, mode: :object).to_i)
+    end
+  end
+
   def test_time_unix_zone
     t = Time.new(2015, 1, 5, 21, 37, 7.123456789, -8 * 3600)
     # The fractional seconds are not always recreated exactly which causes a
@@ -1442,6 +1452,7 @@ class ObjectJuice < Minitest::Test
     [
       ['[{"^i":1,"a":7},"^r18446744073709551617"]', [{ 'a' => 7 }, nil]],
       ['[["^i1",7],"^r18446744073709551617"]', [[7], nil]],
+      ['[["^i18446744073709551617",7],"^r1"]', [[7], nil]],
       ['[{"^i":18446744073709551617,"a":7},"^r1"]', [{ 'a' => 7 }, nil]],
     ].each do |json, expect|
       assert_equal(expect, Oj.load(json, mode: :object, circular: true), json)

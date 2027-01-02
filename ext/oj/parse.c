@@ -738,10 +738,12 @@ static void read_num(ParseInfo pi) {
             if (RB_LIKELY(0 != ni.i)) {
                 dec_cnt++;
             }
-            // Digits that do not fit are left out. The number is big by then
-            // and is read from the string.
-            if (RB_LIKELY(ni.i < INT64_MAX / 10)) {
+            // The number is big by the time ni.i is full and is read from the
+            // string, but a Time still uses ni.i.
+            if (RB_LIKELY(ni.i < INT64_MAX / 10 || (INT64_MAX / 10 == ni.i && d <= INT64_MAX % 10))) {
                 ni.i = ni.i * 10 + d;
+            } else {
+                ni.i = INT64_MAX;
             }
         }
         // RFC 8259 requires at least one digit and no leading zeros in the
@@ -796,9 +798,9 @@ static void read_num(ParseInfo pi) {
                     }
                 }
                 // The fast conversion uses ni.num and ni.div so it can not be
-                // used. Convert from the string instead.
+                // used. Convert from the string as :float does.
                 if (FastDec == ni.bigdec_load) {
-                    ni.big = true;
+                    ni.bigdec_load = FloatDec;
                 }
             }
         }
