@@ -745,9 +745,9 @@ static void encoder_mark(void *ptr) {
         Encoder e = (Encoder)ptr;
         int     i;
 
-        if (e->own_opts) {
-            oj_options_mark(&e->opts);
-        }
+        // Also marked before the encoder owns them: while its options are
+        // parsed their buffers belong to keep objects that only this finds.
+        oj_options_mark(&e->opts);
         if (Qnil != e->arg) {
             rb_gc_mark(e->arg);
         }
@@ -827,8 +827,8 @@ static VALUE encoder_initialize(int argc, VALUE *argv, VALUE self) {
         // recognized key, and ownership is not taken until after that check.
         memset(&e->opts, 0, sizeof(e->opts));
     }
-    // Set only now. If the parse raises, opts may still share buffers with the
-    // defaults, so encoder_free() must not release them.
+    // Set only now. If the parse raises, the buffers opts points at belong to
+    // keep objects, which free them.
     e->own_opts = own;
     e->arg      = arg;
 

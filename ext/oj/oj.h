@@ -167,6 +167,15 @@ typedef struct _options {
     struct _dumpOpts dump_opts;
     struct _rxClass  str_rx;
     VALUE           *ignore;  // Qnil terminated array of classes or NULL
+    // The objects that own the create_id, ignore, only, and except buffers. A
+    // copy of the struct on the stack keeps them, and with them the buffers,
+    // alive for the call no matter what happens to the defaults. Not set for a
+    // buffer that is static or that the struct owns, see
+    // oj_options_take_ownership().
+    VALUE create_id_keep;
+    VALUE ignore_keep;
+    VALUE only_keep;
+    VALUE except_keep;
 } *Options;
 
 struct _out;
@@ -274,6 +283,7 @@ extern void  oj_free_call_options(Options copts);
 extern void  oj_options_take_ownership(Options copts);
 extern void  oj_options_release(Options copts);
 extern void  oj_options_mark(Options copts);
+extern void  oj_set_default_create_id(VALUE id);
 
 extern void  oj_dump_obj_to_json(VALUE obj, Options copts, Out out);
 extern void  oj_dump_obj_to_json_using_params(VALUE obj, Options copts, Out out, int argc, VALUE *argv);

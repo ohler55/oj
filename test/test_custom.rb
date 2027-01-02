@@ -156,6 +156,59 @@ class CustomJuice < Minitest::Test
     end
   end
 
+  class Plain
+    def initialize
+      @x = 1
+    end
+  end
+
+  class Other
+    def initialize
+      @y = 2
+    end
+  end
+
+  # Replaces default options while a dump is in progress.
+  class SetsDefaults
+    def initialize(opts)
+      @opts = opts
+    end
+
+    def to_hash
+      Oj.default_options = @opts
+      {'set' => true}
+    end
+  end
+
+  # Lets another thread run while a dump is in progress, as any to_hash that
+  # does I/O would.
+  class WaitsForThread
+    def initialize(go, done)
+      @go = go
+      @done = done
+    end
+
+    def to_hash
+      @go.push(true)
+      @done.pop
+      {'waited' => true}
+    end
+  end
+
+  class SetsCreateId
+    def self.json_create(_h)
+      Oj.default_options = {:create_id => 'k' * 40}
+      new
+    end
+  end
+
+  class SetsMatchString
+    def self.json_create(_s)
+      Oj.default_options = {:match_string => {'^b' => SetsMatchString}}
+      new
+    end
+  end
+
   def setup
     @default_options = Oj.default_options
     Oj.default_options = { :mode => :custom }
@@ -992,6 +1045,127 @@ class CustomJuice < Minitest::Test
 
     assert_equal(Rex, Oj.load('"bbb"').class)
     assert_equal(String, Oj.load('"aaa"').class)
+  end
+
+  # A dump or a load works on a copy of the default options that points at the
+  # buffers of the :create_id, :ignore, :only, and :except defaults and at the
+  # regexps of the :match_string default. Replacing one of them during the call
+  # freed what the call was still reading, and the call then freed the buffer
+  # again when it ended. A call must go on with the options it started with.
+  # Each replacement here is as large as what it replaces, as the allocator
+  # then hands out the freed memory again right away.
+  def test_default_ignore_replaced_in_to_hash
+    Oj.default_options = {:ignore => [Plain, Rex, Jeez]}
+    setter = SetsDefaults.new(:ignore => [Other, Rex, Jeez])
+    json = Oj.dump({'a' => setter, 'b' => Plain.new, 'c' => Other.new}, :use_to_hash => true)
+
+    assert_equal(%|{"a":{"set":true},"c":{"y":2}}|, json)
+  end
+
+  def test_default_create_id_replaced_in_to_hash
+    Oj.default_options = {:create_id => 'c' * 40, :create_additions => true}
+    setter = SetsDefaults.new(:create_id => 'k' * 40)
+    json = Oj.dump([setter, Plain.new], :use_to_hash => true)
+
+    assert_equal(%|[{"set":true},{"#{'c' * 40}":"CustomJuice::Plain","x":1}]|, json)
+  end
+
+  def test_default_only_replaced_in_to_hash
+    a = 'a' * 40
+    b = 'b' * 40
+    c = 'c' * 40
+    Oj.default_options = {:only => [a, b]}
+    setter = SetsDefaults.new(:only => [a, c])
+    json = Oj.dump({a => setter, b => 2, c => 3}, :use_to_hash => true)
+
+    # :only is applied to the Hash from to_hash as well, which leaves it empty.
+    assert_equal(%|{"#{a}":{},"#{b}":2}|, json)
+  end
+
+  def test_default_except_replaced_in_to_hash
+    b = 'b' * 40
+    c = 'c' * 40
+    Oj.default_options = {:except => [b]}
+    setter = SetsDefaults.new(:except => [c])
+    json = Oj.dump({'a' => setter, b => 2, c => 3}, :use_to_hash => true)
+
+    assert_equal(%|{"a":{"set":true},"#{c}":3}|, json)
+  end
+
+  # No class has to set the defaults from inside the dump. Another thread can
+  # do it while a to_hash method of the dump lets it run.
+  def test_default_ignore_replaced_by_another_thread
+    Oj.default_options = {:ignore => [Plain, Rex, Jeez]}
+    go = Queue.new
+    done = Queue.new
+    setter = Thread.new do
+      go.pop
+      Oj.default_options = {:ignore => [Other, Rex, Jeez]}
+      done.push(true)
+    end
+    json = Oj.dump({'a' => WaitsForThread.new(go, done), 'b' => Plain.new, 'c' => Other.new}, :use_to_hash => true)
+    setter.join
+
+    assert_equal(%|{"a":{"waited":true},"c":{"y":2}}|, json)
+  end
+
+  def test_default_create_id_replaced_in_json_create
+    id = 'c' * 40
+    Oj.default_options = {:create_id => id, :create_additions => true}
+    objs = Oj.load(%|[{"#{id}":"CustomJuice::SetsCreateId"},{"#{id}":"CustomJuice::SetsCreateId"}]|)
+
+    assert_equal([SetsCreateId, SetsCreateId], objs.map(&:class))
+  end
+
+  def test_default_match_string_replaced_in_json_create
+    Oj.default_options = {:create_additions => true, :match_string => {'^a' => SetsMatchString}}
+    objs = Oj.load('["aa","aa","bb"]')
+
+    assert_equal([SetsMatchString, SetsMatchString, String], objs.map(&:class))
+  end
+
+  # The classes of an :ignore option given to a call are held in a buffer the
+  # GC does not see, so a compaction during the dump moved them and they no
+  # longer matched. This runs in its own process because with Ruby 3.2 each
+  # GC.verify_compaction_references(expand_heap: true) doubles the heap.
+  def test_ignore_after_compaction
+    unless defined?(GC.verify_compaction_references) == 'method' &&
+           Gem::Version.new(RUBY_VERSION) >= Gem::Version.new('3.2.0') &&
+           RbConfig::CONFIG['host_os'] !~ /(mingw|mswin)/
+      skip 'GC compaction is not supported here'
+    end
+
+    lib = File.expand_path('../lib', __dir__)
+    ext = File.expand_path('../ext', __dir__)
+    out, err, status = Open3.capture3(RbConfig.ruby, '-I', ext, '-I', lib, '-e', <<~RUBY)
+      require 'oj'
+      class Compacts
+        def to_json(*)
+          GC.verify_compaction_references(expand_heap: true, toward: :empty)
+          '"compacted"'
+        end
+      end
+      # The classes are not held in constants, which would pin them.
+      secret = Class.new { def initialize; @password = 'hunter2'; end }
+      other = Class.new { def initialize; @x = 1; end }
+      data = {'a' => secret.new, 'c' => Compacts.new, 'b' => secret.new, 'o' => other.new}
+      print Oj.dump(data, mode: :custom, use_to_json: true, ignore: [secret])
+    RUBY
+    assert_predicate(status, :success?, err)
+    assert_equal('{"c":"compacted","o":{"x":1}}', out)
+  end
+
+  # The :create_id, :ignore, :only, and :except options each allocate a buffer
+  # for the call. An option that raises after one of them, or input that is
+  # rejected after the options were read, must not leave the buffer behind.
+  # Nothing is kept alive here so that a leak checker sees the buffers as lost.
+  def test_option_raising_after_a_buffer_option
+    buffers = {:create_id => 'id', :ignore => [Plain], :only => ['a'], :except => ['b']}
+
+    assert_raises(ArgumentError) { Oj.dump(1, buffers.merge(:mode => :bogus)) }
+    assert_raises(TypeError) { Oj.load('1', buffers.merge(:hash_class => 5)) }
+    assert_raises(TypeError) { Oj.load(nil, buffers.merge(:nilnil => false)) }
+    assert_raises(TypeError) { Oj.sc_parse(Object.new, '1', buffers.merge(:hash_class => 5)) }
   end
 
   # oj_key_skip() sized an alloca() from the key it was given, so a long key

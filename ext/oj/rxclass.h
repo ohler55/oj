@@ -21,7 +21,7 @@ typedef struct _rxClass {
     VALUE keep;
 } *RxClass;
 
-extern VALUE oj_rxclass_init(RxClass rc);
+extern VALUE oj_rxclass_init(RxClass rc, bool shared);
 extern void  oj_rxclass_cleanup(RxClass rc);
 extern int   oj_rxclass_append(RxClass rc, const char *expr, VALUE clas);
 extern VALUE oj_rxclass_match(RxClass rc, const char *str, size_t len);
