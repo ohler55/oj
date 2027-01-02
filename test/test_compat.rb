@@ -799,6 +799,41 @@ class CompatJuice < Minitest::Test
     assert_equal('"1..7"', json)
   end
 
+  # The json gem writes a Range as the JSON string of its to_s.
+  def test_range_is_dumped_as_to_s
+    {
+      (1...7) => '"1...7"',
+      (1.5..2.5) => '"1.5..2.5"',
+      ('a'..'z') => '"a..z"',
+      ('a'...'z') => '"a...z"',
+      (:a..:c) => '"a..c"',
+      (1..) => '"1.."',
+      (..5) => '"..5"',
+      (0..1.0e16) => '"0..1.0e+16"',
+      (1.0..Float::INFINITY) => '"1.0..Infinity"',
+      ("a\"b".."c\n") => '"a\"b..c\n"',
+    }.each do |range, expected|
+      json = Oj.dump(range, :mode => :compat)
+      assert_equal(expected, json)
+      assert_equal(range.to_s, Oj.load(json, :mode => :strict))
+      assert_equal("[#{expected}]", Oj.dump([range], :mode => :compat))
+    end
+  end
+
+  # Oj.add_to_json(Struct) used to stop at 99 members.
+  def test_struct_alt_with_many_members
+    Oj.add_to_json(Struct)
+    [99, 100, 127, 128, 500].each do |cnt|
+      CompatJuice.const_set(:Wide, Struct.new(*(0...cnt).map { |i| :"m#{i}" }))
+      json = Oj.dump(CompatJuice::Wide.new(*(0...cnt)), :mode => :compat)
+      assert_equal({ 'json_class' => 'CompatJuice::Wide', 'v' => (0...cnt).to_a }, Oj.load(json, :mode => :strict), cnt.to_s)
+      CompatJuice.send(:remove_const, :Wide)
+    end
+  ensure
+    CompatJuice.send(:remove_const, :Wide) if CompatJuice.const_defined?(:Wide, false)
+    Oj.remove_to_json(Struct)
+  end
+
   def test_arg_passing
     json = Oj.to_json(Argy.new(), :max_nesting => 40)
     assert_match(/.*max_nesting.*40.*/, json)
