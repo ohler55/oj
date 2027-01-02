@@ -972,9 +972,9 @@ class CustomJuice < Minitest::Test
   end
 
   def test_struct_without_members
-    skip 'Struct.new with no members requires Ruby 3.3' if Gem::Version.new(RUBY_VERSION) < Gem::Version.new('3.3.0')
-
-    empty = Struct.new.new
+    # Struct.new(nil) makes a Struct with no members on every Ruby. Struct.new
+    # with no arguments needs Ruby 3.3.
+    empty = Struct.new(nil).new
     assert_equal('{}', Oj.dump(empty, :mode => :custom))
     assert_equal("{}\n", Oj.dump(empty, :mode => :custom, :indent => 2))
     assert_equal('{}', Oj.dump(empty, :mode => :custom, :create_additions => true, :create_id => '^o'))
