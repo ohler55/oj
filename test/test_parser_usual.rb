@@ -395,6 +395,34 @@ class UsualTest < Minitest::Test
     assert_equal(Float, doc.class)
   end
 
+  # With decimal: :bigdecimal a short number used to be rounded to a Float and
+  # then to 6 digits before the BigDecimal was made.
+  def test_decimal_bigdecimal_precision
+    p = Oj::Parser.new(:usual, decimal: :bigdecimal)
+    %w[1234567.89 -1234567.89 1.23456789012 0.000001234567 19.99 12.5E-3 1e5 1.5e400 1.5e-400 1.5e4932 0.00000000000000000001e-4932 -0.0].each do |s|
+      [p.parse(s), p.parse("[#{s}]")[0], p.parse(%|{"a":#{s}}|)['a']].each do |doc|
+        assert_equal(BigDecimal, doc.class, s)
+        assert_equal(BigDecimal(s), doc, s)
+        assert_equal(BigDecimal(s).sign, doc.sign, s)
+      end
+    end
+  end
+
+  # The exponent used to be an int, so a number with about 2**31 zeros after
+  # the decimal point loaded as a huge number.
+  def test_decimal_bigdecimal_many_fraction_zeros
+    skip 'too slow under valgrind' if ENV['RUBY_MEMCHECK_RUNNING']
+    skip 'needs over 2GB on TruffleRuby' unless 'ruby' == RUBY_ENGINE
+
+    zeros = '0' * 16_384
+    parts = ['[0.', *([zeros] * 131_072), '5]']
+    reader = Object.new
+    reader.define_singleton_method(:eof?) { parts.empty? }
+    reader.define_singleton_method(:readpartial) { |_size, buf| buf.replace(parts.shift) }
+    doc = Oj::Parser.new(:usual, decimal: :bigdecimal).load(reader)
+    assert_equal(BigDecimal('5e-2147483649'), doc[0])
+  end
+
   def test_multi_parse
     p = Oj::Parser.new(:usual)
     out = []

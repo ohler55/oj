@@ -469,23 +469,32 @@ static void add_float_key(ojParser p) {
     push2(p, rb_float_new(p->num.dub));
 }
 
-static void add_float_as_big(ojParser p) {
+// The text of a short number is not kept but the digits, the sign and the
+// exponent in p->num are exact. The BigDecimal is built from those and not
+// from p->num.dub, which has been rounded.
+static VALUE float_as_big(ojParser p) {
     char buf[64];
+    int  exp = p->num.exp_neg ? -p->num.exp : p->num.exp;
 
-    // snprintf fails on ubuntu and macOS for long double
-    // snprintf(buf, sizeof(buf), "%Lg", p->num.dub);
-    sprintf(buf, "%Lg", p->num.dub);
-    push(p, rb_funcall(rb_cObject, oj_bigdecimal_id, 1, rb_str_new2(buf)));
+    // The shift can be close to UINT32_MAX, so the exponent is computed in 64
+    // bits to keep it from overflowing.
+    snprintf(buf,
+             sizeof(buf),
+             "%s%llde%lld",
+             p->num.neg ? "-" : "",
+             (long long)p->num.fixnum,
+             (long long)exp - p->num.shift);
+
+    return rb_funcall(rb_cObject, oj_bigdecimal_id, 1, rb_str_new2(buf));
+}
+
+static void add_float_as_big(ojParser p) {
+    push(p, float_as_big(p));
 }
 
 static void add_float_as_big_key(ojParser p) {
-    char buf[64];
-
-    // snprintf fails on ubuntu and macOS for long double
-    // snprintf(buf, sizeof(buf), "%Lg", p->num.dub);
-    sprintf(buf, "%Lg", p->num.dub);
     push_key(p);
-    push2(p, rb_funcall(rb_cObject, oj_bigdecimal_id, 1, rb_str_new2(buf)));
+    push2(p, float_as_big(p));
 }
 
 static void add_big(ojParser p) {
