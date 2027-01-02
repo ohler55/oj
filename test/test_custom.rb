@@ -873,6 +873,19 @@ class CustomJuice < Minitest::Test
     dump_load_dump(obj, false, :time_format => :ruby, :create_id => '^o', :create_additions => true)
   end
 
+  # More than 9 digits after the decimal point used to overflow and give the
+  # wrong nanoseconds.
+  def test_time_long_fraction
+    opts = { :mode => :custom, :create_id => '^o', :create_additions => true }
+    ['123456789012', '1' * 70].each do |frac|
+      json = %|{"^o":"Time","time":1400000000.#{frac}}|
+      t = Oj.load(json, opts)
+      assert_equal([1_400_000_000, frac[0, 9].to_i], [t.to_i, t.nsec], json)
+      t = Oj.load(StringIO.new(json), opts)
+      assert_equal([1_400_000_000, frac[0, 9].to_i], [t.to_i, t.nsec], json)
+    end
+  end
+
   # A :match_string option builds a chain of compiled regexps for the call that
   # the call must free. Nothing is kept alive here so that a leak checker sees
   # the chain as lost.

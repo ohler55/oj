@@ -1024,8 +1024,15 @@ static void hash_set_num(struct _parseInfo *pi, Val kval, NumInfo ni) {
     case T_HASH:
         if (4 == parent->klen && NULL != parent->key && rb_cTime == parent->clas && 0 != ni->div &&
             0 == strncmp("time", parent->key, 4)) {
-            int64_t nsec = ni->num * 1000000000LL / ni->div;
+            int64_t nsec;
 
+            // With more than 9 digits the multiply would overflow so the
+            // digits past nanoseconds are dropped instead.
+            if (9 < ni->di) {
+                nsec = ni->num / (ni->div / 1000000000LL);
+            } else {
+                nsec = ni->num * 1000000000LL / ni->div;
+            }
             if (ni->neg) {
                 ni->i = -ni->i;
                 if (0 < nsec) {

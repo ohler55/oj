@@ -20,7 +20,12 @@ inline static long read_long(const char *str, size_t len) {
 
     for (; 0 < len; str++, len--) {
         if ('0' <= *str && *str <= '9') {
-            n = n * 10 + (*str - '0');
+            if (n < LONG_MAX / 10) {
+                n = n * 10 + (*str - '0');
+            } else {
+                // Too big to be an ID. Do not let it wrap around to a valid one.
+                n = LONG_MAX;
+            }
         } else {
             return -1;
         }
