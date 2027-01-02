@@ -782,10 +782,10 @@ void oj_dump_xml_time(VALUE obj, Out out) {
     if (0 > tzsecs) {
         tzsign = '-';
         tzhour = (int)(tzsecs / -3600);
-        tzmin  = (int)(tzsecs / -60) - (tzhour * 60);
+        tzmin  = (int)((tzsecs / -60) % 60);
     } else {
         tzhour = (int)(tzsecs / 3600);
-        tzmin  = (int)(tzsecs / 60) - (tzhour * 60);
+        tzmin  = (int)((tzsecs / 60) % 60);
     }
     if ((0 == nsec && !out->opts->sec_prec_set) || 0 == out->opts->sec_prec) {
         if (0 == tzsecs && rb_funcall2(obj, oj_utcq_id, 0, 0)) {

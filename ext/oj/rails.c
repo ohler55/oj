@@ -270,10 +270,10 @@ static void dump_sec_nano(VALUE obj, int64_t sec, long nsec, Out out) {
     if (0 > tzsecs) {
         tzsign = '-';
         tzhour = (int)(tzsecs / -3600);
-        tzmin  = (int)(tzsecs / -60) - (tzhour * 60);
+        tzmin  = (int)((tzsecs / -60) % 60);
     } else {
         tzhour = (int)(tzsecs / 3600);
-        tzmin  = (int)(tzsecs / 60) - (tzhour * 60);
+        tzmin  = (int)((tzsecs / 60) % 60);
     }
     if (!xml_time) {
         len = sprintf(buf,
@@ -1190,9 +1190,22 @@ static VALUE rails_escape_html_entities_in_json_get(VALUE self) {
     return escape_html ? Qtrue : Qfalse;
 }
 
+// The time dump code builds a printf format from the precision and counts on
+// it being 0 to 9, the range the :second_precision option is kept to as well.
+static int time_precision(VALUE prec) {
+    int n = NUM2INT(prec);
+
+    if (0 > n) {
+        n = 0;
+    } else if (9 < n) {
+        n = 9;
+    }
+    return n;
+}
+
 static VALUE rails_time_precision(VALUE self, VALUE prec) {
     rb_iv_set(self, "@time_precision", prec);
-    oj_default_options.sec_prec     = NUM2INT(prec);
+    oj_default_options.sec_prec     = time_precision(prec);
     oj_default_options.sec_prec_set = true;
 
     return prec;
@@ -1242,7 +1255,7 @@ static VALUE rails_set_encoder(VALUE self) {
     rb_define_module_function(encoding, "escape_html_entities_in_json", rails_escape_html_entities_in_json_get, 0);
 
     pv                              = rb_iv_get(encoding, "@time_precision");
-    oj_default_options.sec_prec     = NUM2INT(pv);
+    oj_default_options.sec_prec     = time_precision(pv);
     oj_default_options.sec_prec_set = true;
     rb_undef_method(encoding, "time_precision=");
     rb_define_module_function(encoding, "time_precision=", rails_time_precision, 1);
