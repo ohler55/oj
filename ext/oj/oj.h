@@ -200,8 +200,8 @@ typedef struct _out {
     bool      omit_nil;
     bool      omit_null_byte;
     bool      key_filter_off;  // rails: suppress the :only/:except key filter for an as_json result
-    int       as_json_hops;    // rails: as_json calls in a row at as_json_depth
-    int       as_json_depth;   // rails: depth of the last as_json call
+    int       as_json_hops;    // rails: as_json and to_hash calls in a row at as_json_depth
+    int       as_json_depth;   // rails: depth of the last as_json or to_hash call
     int       argc;
     VALUE    *argv;
     ROptTable ropts;
