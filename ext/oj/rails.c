@@ -545,6 +545,20 @@ static void dump_as_string(VALUE obj, int depth, Out out, bool as_ok) {
     oj_dump_obj_to_s(obj, out);
 }
 
+// The value as_json or to_hash returns is dumped at the same depth, so the
+// check in dump_rails_val() never sees a chain of those calls that does not
+// end. Count the calls made in a row at one depth and hold them to the same
+// limit. A container moves the depth on, which starts a new count.
+static void count_hop(int depth, Out out) {
+    if (depth != out->as_json_depth) {
+        out->as_json_depth = depth;
+        out->as_json_hops  = 0;
+    }
+    if (MAX_DEPTH < ++out->as_json_hops) {
+        rb_raise(rb_eNoMemError, "Too deeply nested.\n");
+    }
+}
+
 static void dump_as_json(VALUE obj, int depth, Out out, bool as_ok) {
     volatile VALUE ja;
     bool           selected;
@@ -553,17 +567,7 @@ static void dump_as_json(VALUE obj, int depth, Out out, bool as_ok) {
     int            saved_hops  = out->as_json_hops;
     int            saved_depth = out->as_json_depth;
 
-    // The value as_json returns is dumped at the same depth, so the check in
-    // dump_rails_val() never sees a chain of as_json calls that does not end.
-    // Count the calls made in a row at one depth and hold them to the same
-    // limit. A container moves the depth on, which starts a new count.
-    if (depth != out->as_json_depth) {
-        out->as_json_depth = depth;
-        out->as_json_hops  = 0;
-    }
-    if (MAX_DEPTH < ++out->as_json_hops) {
-        rb_raise(rb_eNoMemError, "Too deeply nested.\n");
-    }
+    count_hop(depth, out);
     TRACE(out->opts->trace, "as_json", obj, depth + 1, TraceRubyIn);
     // Some classes elect to not take an options argument so check the arity
     // of as_json.
@@ -1359,7 +1363,13 @@ void oj_mimic_rails_init(void) {
 }
 
 static void dump_to_hash(VALUE obj, int depth, Out out) {
+    int saved_hops  = out->as_json_hops;
+    int saved_depth = out->as_json_depth;
+
+    count_hop(depth, out);
     dump_rails_val(rb_funcall(obj, oj_to_hash_id, 0), depth, out, true);
+    out->as_json_hops  = saved_hops;
+    out->as_json_depth = saved_depth;
 }
 
 static void dump_float(VALUE obj, int depth, Out out, bool as_ok) {

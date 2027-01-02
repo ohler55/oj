@@ -5,6 +5,7 @@ $LOAD_PATH << __dir__
 
 require 'helper'
 require 'open3'
+require 'timeout'
 
 # Stand-ins for what ActiveRecord's as_json returns. as_json has already
 # resolved the Rails :only/:except selection at the attribute level, so these
@@ -71,6 +72,31 @@ class OjChainProbe
     return self.class.new(nil) if @count.nil?
 
     1 < @count ? self.class.new(@count - 1, @value) : @value
+  end
+end
+
+# The same with to_hash.
+class OjToHashChainProbe
+  def initialize(count, value = { 'n' => 0 })
+    @count = count
+    @value = value
+  end
+
+  def to_hash
+    return self.class.new(nil) if @count.nil?
+
+    1 < @count ? self.class.new(@count - 1, @value) : @value
+  end
+end
+
+# as_json and to_hash take turns for the given number of rounds.
+class OjMixedChainProbe
+  def initialize(count)
+    @count = count
+  end
+
+  def as_json(*)
+    @count.zero? ? 'end' : OjToHashChainProbe.new(1, self.class.new(@count - 1))
   end
 end
 
@@ -941,6 +967,53 @@ class RailsJuice < Minitest::Test
     w.reset
     w.push_value(OjChainProbe.new(600))
     assert_equal('"end"', w.to_s.strip)
+  end
+
+  # A to_hash result is dumped at the same depth too, and the next to_hash was
+  # a tail call, so an endless chain used no stack and never returned. The
+  # timeout keeps a regression from hanging the run.
+  def test_endless_to_hash_chain_raises
+    obj = OjToHashChainProbe.new(nil)
+
+    [-> { Oj.dump(obj, mode: :rails) },
+     -> { Oj.dump({'a' => [1, obj]}, mode: :rails) },
+     -> { Oj::Rails.encode(obj) },
+     -> { Oj::Rails::Encoder.new.encode(obj) }].each do |dump|
+      e = assert_raises(NoMemoryError) { Timeout.timeout(10) { dump.call } }
+      assert_match(/Too deeply nested/, e.message)
+    end
+    assert_equal('{"n":0}', Oj.dump(OjToHashChainProbe.new(1), mode: :rails))
+  end
+
+  def test_to_hash_chain_that_ends_is_followed
+    assert_equal('{"n":0}', Oj.dump(OjToHashChainProbe.new(1000), mode: :rails))
+    assert_raises(NoMemoryError) { Oj.dump(OjToHashChainProbe.new(1001), mode: :rails) }
+
+    # as_json and to_hash calls that take turns are counted together. Each
+    # round is one call of each and the last as_json ends the chain.
+    assert_equal('"end"', Oj.dump(OjMixedChainProbe.new(499), mode: :rails))
+    assert_raises(NoMemoryError) { Oj.dump(OjMixedChainProbe.new(500), mode: :rails) }
+  end
+
+  def test_to_hash_chains_do_not_add_up
+    chains = Array.new(3) { OjToHashChainProbe.new(600) }
+    assert_equal('[{"n":0},{"n":0},{"n":0}]', Oj.dump(chains, mode: :rails))
+
+    inside = Array.new(2) { OjToHashChainProbe.new(600) }
+    assert_equal('{"a":[{"n":0},{"n":0}]}', Oj.dump(OjToHashChainProbe.new(600, { 'a' => inside }), mode: :rails))
+
+    obj = 1
+    400.times { obj = OjToHashChainProbe.new(3, { 'k' => obj }) }
+    assert_equal("#{'{"k":' * 400}1#{'}' * 400}", Oj.dump(obj, mode: :rails))
+  end
+
+  def test_string_writer_after_an_endless_to_hash_chain
+    w = Oj::StringWriter.new(mode: :rails)
+    assert_raises(NoMemoryError) { Timeout.timeout(10) { w.push_value(OjToHashChainProbe.new(nil)) } }
+
+    w.reset
+    w.push_value(OjToHashChainProbe.new(600))
+    assert_equal('{"n":0}', w.to_s.strip)
   end
 
   # 16 significant digits are not enough for these. Float::MAX read back as
