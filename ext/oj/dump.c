@@ -1813,7 +1813,7 @@ void oj_dump_float(VALUE obj, int depth, Out out, bool as_ok) {
                 break;
             }
         }
-    } else if (d == (double)(long long int)d) {
+    } else if (oj_float_is_whole(d)) {
         cnt = snprintf(buf, sizeof(buf), "%.1f", d);
     } else if (0 == out->opts->float_prec) {
         volatile VALUE rstr = oj_safe_string_convert(obj);
@@ -1845,8 +1845,12 @@ size_t oj_dump_float_printf(char *buf, size_t blen, VALUE obj, double d, const c
     if (17 <= cnt && (0 == strcmp("0001", buf + cnt - 4) || 0 == strcmp("9999", buf + cnt - 4))) {
         volatile VALUE rstr = oj_safe_string_convert(obj);
 
-        strcpy(buf, RSTRING_PTR(rstr));
         cnt = RSTRING_LEN(rstr);
+        if (blen <= cnt) {
+            cnt = blen - 1;
+        }
+        memcpy(buf, RSTRING_PTR(rstr), cnt);
+        buf[cnt] = '\0';
     }
     return cnt;
 }

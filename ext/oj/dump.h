@@ -97,6 +97,13 @@ inline static VALUE oj_class_name(VALUE clas) {
     return rb_class_name(clas);
 }
 
+// True if d is a whole number that fits in a long long and so can be written
+// in full with "%.1f". A double outside that range can not be cast to a long
+// long, so the range is checked first.
+inline static bool oj_float_is_whole(double d) {
+    return -9223372036854775808.0 <= d && d < 9223372036854775808.0 && d == (double)(long long int)d;
+}
+
 inline static void assure_size(Out out, size_t len) {
     if (out->end - out->cur <= (long)len) {
         oj_grow_out(out, len);

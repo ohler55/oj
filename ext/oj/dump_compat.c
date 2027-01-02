@@ -603,15 +603,19 @@ static void dump_float(VALUE obj, int depth, Out out, bool as_ok) {
         } else {
             raise_json_err("NaN not allowed in JSON.", "GeneratorError");
         }
-    } else if (d == (double)(long long int)d) {
+    } else if (oj_float_is_whole(d)) {
         cnt = snprintf(buf, sizeof(buf), "%.1f", d);
     } else if (oj_rails_float_opt) {
         cnt = oj_dump_float_round_trip(buf, sizeof(buf), obj, d);
     } else {
         volatile VALUE rstr = oj_safe_string_convert(obj);
 
-        strcpy(buf, RSTRING_PTR(rstr));
         cnt = RSTRING_LEN(rstr);
+        if (sizeof(buf) <= cnt) {
+            cnt = sizeof(buf) - 1;
+        }
+        memcpy(buf, RSTRING_PTR(rstr), cnt);
+        buf[cnt] = '\0';
     }
     assure_size(out, cnt);
     APPEND_CHARS(out->cur, buf, cnt);
